@@ -1235,9 +1235,18 @@
 				"category": "IBM i"
 			},
 			{
-				"command": "code-for-ibmi.environment.connection.showJobLog",
-				"enablement": "code-for-ibmi:connected",
+				"command": "code-for-ibmi.environment.connection.sql.joblog",
 				"title": "Display SQL Job Log",
+				"category": "IBM i"
+			},
+			{
+				"command": "code-for-ibmi.environment.connection.cl.joblog",
+				"title": "Display CL Job Log",
+				"category": "IBM i"
+			},
+			{
+				"command": "code-for-ibmi.environment.connection.copy.jobid",
+				"title": "Copy Job Id",
 				"category": "IBM i"
 			},
 			{
@@ -3012,7 +3021,15 @@
 					"when": "never"
 				},
 				{
-				"command": "code-for-ibmi.environment.connection.showJobLog",
+					"command": "code-for-ibmi.environment.connection.sql.joblog",
+					"when": "never"
+				},
+				{
+					"command": "code-for-ibmi.environment.connection.cl.joblog",
+					"when": "never"
+				},
+				{
+					"command": "code-for-ibmi.environment.connection.copy.jobid",
 					"when": "never"
 				}
 			],
@@ -3667,14 +3684,29 @@
 					"group": "00_connectionNodeAction01"
 				},
 				{
-					"command": "code-for-ibmi.environment.connection.showJobLog",
-					"when": "view === environmentView && viewItem === connectionNode",
-					"group": "01_connectionNodeAction01"
+					"command": "code-for-ibmi.environment.connection.cl.joblog",
+					"when": "view === environmentView && viewItem === connectionNode && code-for-ibmi:hasCLJob",
+					"group": "01_connectionNodeAction@01"
 				},
 				{
-					"command": "code-for-ibmi.environment.connection.showJobLog",
+					"command": "code-for-ibmi.environment.connection.sql.joblog",
+					"when": "view === environmentView && viewItem === connectionNode",
+					"group": "01_connectionNodeAction@02"
+				},
+				{
+					"command": "code-for-ibmi.environment.connection.sql.joblog",
 					"when": "view === environmentView && viewItem === connectionSqlJobItem",
 					"group": "00_connectionSqlJobItemAction01"
+				},
+				{
+					"command": "code-for-ibmi.environment.connection.cl.joblog",
+					"when": "view === environmentView && viewItem === connectionCLJobItem",
+					"group": "00_connectionCLJobItemAction01"
+				},
+				{
+					"command": "code-for-ibmi.environment.connection.copy.jobid",
+					"when": "view === environmentView && viewItem =~ /connection(CL|Sql)JobItem/",
+					"group": "01_connectionJobItemAction01"
 				},
 				{
 					"command": "code-for-ibmi.environment.variable.declare",
