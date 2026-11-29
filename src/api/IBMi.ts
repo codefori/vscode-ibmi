@@ -1703,9 +1703,13 @@ export default class IBMi {
    */
   async setCurrentASP(asp?: string) {
     if (asp !== this.currentASP) {
-      await Promise.all([
-        this.runSQL('connect reset').then(() => asp ? this.runSQL(`connect to ${asp}`) : undefined),
-      ]);
+      await this.runSQL('connect reset').then(() => asp ? this.runSQL(`connect to ${asp}`) : undefined);
+      if (!this.noRCCLsupport) {
+        const result = await this.runCL(`QSYS/SETASPGRP ASPGRP(${asp || "*NONE"})`);
+        if (!result.success) {
+          throw new Error(`Failed to set ASP ${asp || "*NONE"}: ${result.error}`)
+        }
+      }
       this.currentASP = asp;
       this.appendOutput(`Switched to ${asp || 'default'} ASP\n`);
     }
