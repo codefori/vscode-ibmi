@@ -2,8 +2,8 @@
 import { parse as parseQuery } from "querystring";
 import vscode, { l10n, QuickPickItem } from 'vscode';
 import { ActionTools } from '../../../api/actions';
-import { assignProfile, cloneProfile, getConnectionProfile, getConnectionProfiles, getDefaultProfile, updateConnectionProfile } from '../../../api/connectionProfiles';
 import { promptCommand } from '../../../api/commandPrompter';
+import { assignProfile, cloneProfile, getConnectionProfile, getConnectionProfiles, getDefaultProfile, updateConnectionProfile } from '../../../api/connectionProfiles';
 import IBMi from '../../../api/IBMi';
 import { onCodeForIBMiConfigurationChange } from "../../../config/Configuration";
 import { editAction, isActionEdited } from '../../../editors/actionEditor';
@@ -16,8 +16,8 @@ import { ConnectionProfiles, ProfileItem, ProfilesNode } from './connectionProfi
 import { CustomVariableItem, CustomVariables, CustomVariablesNode } from './customVariables';
 import { EnvironmentItem } from './environmentItem';
 
-const SQL_JOB_DOUBLE_CLICK_WINDOW_MS = 500;
-let lastSqlJobClick: { jobName: string; clickedAt: number } | undefined;
+const JOBLOG_DOUBLE_CLICK_WINDOW_MS = 500;
+let lastJobClick: { job: string, when: number } | undefined;
 
 class ConnectionNode extends EnvironmentItem {
   constructor() {
@@ -41,6 +41,7 @@ class ConnectionNode extends EnvironmentItem {
     }
 
     return [
+      ...(connection.getCLJobId() ? [new CLJobItem(this, connection.getCLJobId()!)] : []),
       ...(connection.getSqlJobId() ? [new SqlJobItem(this, connection.getSqlJobId()!)] : []),
       new ConnectionInfoItem(this, l10n.t("Host"), connection.currentHost, "vm"),
       new ConnectionInfoItem(this, l10n.t("Port"), String(connection.currentPort), "plug"),
@@ -59,16 +60,30 @@ class ConnectionInfoItem extends EnvironmentItem {
   }
 }
 
+class CLJobItem extends EnvironmentItem {
+  constructor(parent: EnvironmentItem, readonly jobId: string) {
+    super(l10n.t("CL Job"), { parent, icon: "terminal" });
+    this.contextValue = "connectionCLJobItem";
+    this.description = jobId;
+    this.tooltip = l10n.t("CL Job: {0}", jobId);
+    this.command = {
+      title: l10n.t("Display CL Job Log"),
+      command: "code-for-ibmi.environment.connection.joblogOnDoubleClick",
+      arguments: [jobId]
+    };
+  }
+}
+
 class SqlJobItem extends EnvironmentItem {
-  constructor(parent: EnvironmentItem, sqlJobId: string) {
+  constructor(parent: EnvironmentItem, readonly jobId: string) {
     super(l10n.t("SQL Job"), { parent, icon: "database", state: vscode.TreeItemCollapsibleState.Collapsed });
     this.contextValue = "connectionSqlJobItem";
-    this.description = sqlJobId;
-    this.tooltip = l10n.t("SQL Job: {0}", sqlJobId);
+    this.description = jobId;
+    this.tooltip = l10n.t("SQL Job: {0}", jobId);
     this.command = {
       title: l10n.t("Display SQL Job Log"),
-      command: "code-for-ibmi.environment.connection.showJobLogOnDoubleClick",
-      arguments: [sqlJobId]
+      command: "code-for-ibmi.environment.connection.joblogOnDoubleClick",
+      arguments: [jobId]
     };
   }
 
@@ -143,8 +158,8 @@ export function initializeEnvironmentView(context: vscode.ExtensionContext) {
     vscode.commands.registerCommand("code-for-ibmi.environment.refresh", () => environmentView.refresh()),
     vscode.commands.registerCommand("code-for-ibmi.environment.refresh.item", (item: BrowserItem) => environmentView.refresh(item)),
     vscode.commands.registerCommand("code-for-ibmi.environment.reveal", (item: BrowserItem, options?: FocusOptions) => environmentTreeViewer.reveal(item, options)),
-    vscode.commands.registerCommand("code-for-ibmi.environment.connection.showJobLog", async (jobName?: string) => {
-      const sqlJobId = jobName || instance.getConnection()?.getSqlJobId();
+    vscode.commands.registerCommand("code-for-ibmi.environment.connection.sql.joblog", async () => {
+      const sqlJobId = instance.getConnection()?.getSqlJobId();
       if (!sqlJobId) {
         vscode.window.showWarningMessage(l10n.t("No active SQL job found."));
         return;
@@ -152,20 +167,28 @@ export function initializeEnvironmentView(context: vscode.ExtensionContext) {
 
       await vscode.commands.executeCommand("code-for-ibmi.showJobLog", sqlJobId);
     }),
-    vscode.commands.registerCommand("code-for-ibmi.environment.connection.showJobLogOnDoubleClick", async (jobName?: string) => {
-      const sqlJobId = jobName || instance.getConnection()?.getSqlJobId();
-      if (!sqlJobId) {
+    vscode.commands.registerCommand("code-for-ibmi.environment.connection.cl.joblog", async () => {
+      const clJobId = instance.getConnection()?.getCLJobId();
+      if (!clJobId) {
+        vscode.window.showWarningMessage(l10n.t("No active CL job found."));
         return;
       }
 
+      await vscode.commands.executeCommand("code-for-ibmi.showJobLog", clJobId);
+    }),
+    vscode.commands.registerCommand("code-for-ibmi.environment.connection.joblogOnDoubleClick", async (job: string) => {
       const now = Date.now();
-      if (lastSqlJobClick && lastSqlJobClick.jobName === sqlJobId && (now - lastSqlJobClick.clickedAt) <= SQL_JOB_DOUBLE_CLICK_WINDOW_MS) {
-        lastSqlJobClick = undefined;
-        await vscode.commands.executeCommand("code-for-ibmi.environment.connection.showJobLog", sqlJobId);
+      if (lastJobClick?.job === job && (now - lastJobClick.when) <= JOBLOG_DOUBLE_CLICK_WINDOW_MS) {
+        lastJobClick = undefined;
+        await vscode.commands.executeCommand("code-for-ibmi.showJobLog", job);
         return;
       }
 
-      lastSqlJobClick = { jobName: sqlJobId, clickedAt: now };
+      lastJobClick = { job, when: now };
+    }),
+    vscode.commands.registerCommand("code-for-ibmi.environment.connection.copy.jobid", async (node: CLJobItem | SqlJobItem) => {
+      vscode.env.clipboard.writeText(node.jobId);
+      vscode.window.showInformationMessage(l10n.t("Wrote job id {0} into the clipboard", node.jobId))
     }),
     vscode.commands.registerCommand("code-for-ibmi.environment.connection.disconnect", async (connectionName?: string) => {
       const connectedName = instance.getConnection()?.currentConnectionName;
@@ -501,6 +524,7 @@ export function initializeEnvironmentView(context: vscode.ExtensionContext) {
   );
 
   instance.subscribe(context, 'connected', 'Update environment view description', async () => {
+    await vscode.commands.executeCommand(`setContext`, "code-for-ibmi:hasCLJob", instance.getConnection()?.getCLJobId() !== undefined);
     const config = instance.getConnection()?.getConfig();
     const storage = instance.getStorage();
     if (config && storage) {
