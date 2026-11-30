@@ -761,8 +761,7 @@ export function initializeObjectBrowser(context: vscode.ExtensionContext) {
         return;
       }
       const connection = getConnection();
-      const aspPrefix = node.object.asp ? `${node.object.asp}/` : ``;
-      const toPath = (value: string) => connection.upperCaseName(`${aspPrefix}${node.path}/${value}`);
+      const toPath = (value: string) => connection.upperCaseName(`${node.path}/${value}`);
       fullName = await vscode.window.showInputBox({
         prompt: vscode.l10n.t(`Name of new source member (member.ext)`),
         value: fullName,
@@ -952,7 +951,7 @@ export function initializeObjectBrowser(context: vscode.ExtensionContext) {
 
         if (newBasename) {
           newNameOK = true;
-          newMemberPath = (oldMember.asp ? oldMember.asp + `/` : ``) + library + `/` + sourceFile + `/` + newBasename;
+          newMemberPath = library + `/` + sourceFile + `/` + newBasename;
           try {
             newMember = connection.parserMemberPath(newMemberPath);
           } catch (e: any) {
