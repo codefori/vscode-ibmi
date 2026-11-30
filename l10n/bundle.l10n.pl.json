@@ -124,6 +124,7 @@
   "Duplicate": "Duplikuj",
   "Duplicate action \"{0}\"": "Duplikuj akcję \"{0}\"",
   "Edit action \"{0}\"": "Edytuj akcję \"{0}\"",
+  "Edit path": "Edytuj ścieżkę",
   "Enable this option to use the SSH agent for authentication. The agent must be running, and the identities must have been imported.": "Włącz tę opcję, aby używać agenta SSH do uwierzytelniania. Agent musi być uruchomiony, a tożsamości muszą zostać zaimportowane.",
   "Enter find term or select one of the previous find terms.": "Wprowadź frazę do wyszukania lub wybierz jedną z poprzednio wyszukiwanych wartości.",
   "Enter find term.": "Wprowadż frazę do wyszukania.",
