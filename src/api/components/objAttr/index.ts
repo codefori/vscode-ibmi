@@ -65,21 +65,16 @@ export class ObjAttr implements IBMiComponent {
 
     return connection.withTempDirectory(async componentDir => {
       const createSPF = await connection.runCL(`QSYS/CRTSRCPF FILE(QTEMP/${ObjAttr.PGM_NAME}) RCDLEN(112) CCSID(${connection.getCcsid()})`);
-      if(!createSPF.success){
+      if (!createSPF.success) {
         throw new Error(`Failed to create temporary source file: ${createSPF.error}`);
       }
       await connection.getContent().uploadMemberContent("QTEMP", ObjAttr.PGM_NAME, ObjAttr.PGM_NAME, OBJ_ATTR_RPGLE_SOURCE, "RPGLE");
       connection.appendOutput(`\t${action} ${ObjAttr.PGM_NAME} sources in QTEMP/${ObjAttr.PGM_NAME}\n`);
 
       connection.appendOutput(`\tCompiling program ${library}/${ObjAttr.PGM_NAME} (CRTBNDRPG)\n`);
-      try {
-        const compileResult = await connection.runCL(`QSYS/CRTBNDRPG PGM(${library}/${ObjAttr.PGM_NAME}) TEXT('${ObjAttr.VERSION} - Retrieve Object Attributes') SRCFILE(QTEMP/${ObjAttr.PGM_NAME}) SRCMBR(${ObjAttr.PGM_NAME}) OPTION(*EVENTF) DBGVIEW(*NONE)`);
-        if (!compileResult.success) {
-          throw new Error(`Failed to compile ${ObjAttr.PGM_NAME}: ${compileResult.error}`);
-        }
-      }
-      finally {
-        await connection.runCL(`DLTF FILE(${library}/EVFEVENT)`);
+      const compileResult = await connection.runCL(`QSYS/CRTBNDRPG PGM(${library}/${ObjAttr.PGM_NAME}) TEXT('${ObjAttr.VERSION} - Retrieve Object Attributes') SRCFILE(QTEMP/${ObjAttr.PGM_NAME}) SRCMBR(${ObjAttr.PGM_NAME}) OPTION(*NOEVENTF) OPTIMIZE(*FULL) DBGVIEW(*NONE)`);
+      if (!compileResult.success) {
+        throw new Error(`Failed to compile ${ObjAttr.PGM_NAME}: ${compileResult.error}`);
       }
 
       const sqlPath = path.posix.join(componentDir, `${ObjAttr.PGM_NAME}.SQL`);
