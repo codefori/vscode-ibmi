@@ -204,7 +204,7 @@ export class ExtendedIBMiContent {
           }
 
           if (!insertResult || insertResult.success) {
-            insertResult = await connection.runCL(`QSYS/RUNSQLSTM SRCSTMF('${tempRmt}') COMMIT(*NONE) NAMING(*SQL)`, true);
+            insertResult = await connection.runCL(`QSYS/RUNSQLSTM SRCSTMF('${tempRmt}') COMMIT(*NONE) NAMING(*SQL) OPTION(*ERRLIST)`, true);
           }
 
           if (!insertResult.success) {
