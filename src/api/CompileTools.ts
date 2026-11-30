@@ -57,7 +57,7 @@ export namespace CompileTools {
           }
           events.writeEvent(`Commands:\n${commands.map(command => `\t${command}\n`).join(``)}` + NEWLINE);
 
-          callbacks.onStdout = callbacks.onStderr = (data) => { events.writeEvent!(data.toString().replaceAll(`\n`, NEWLINE) + NEWLINE) };
+          callbacks.onStdout = callbacks.onStderr = (data) => { events.writeEvent!(data.toString().replaceAll(`\n`, NEWLINE)) };
         }
 
         let commandResult: CommandResult;
@@ -117,18 +117,18 @@ export namespace CompileTools {
                   const result = await connection.runCL([...prepareContext, ...commands], options.throughSQL);
                   //Put messages in standard error (as "system" did)
                   commandResult.stderr = result.data.filter(message => !HIDE_MESSAGE_IDS.includes(message.id)).map(message => `${message.id}: ${message.text}`).join("\n");
-                  callbacks.onStdout?.(Buffer.from(commandResult.stderr));                  
+                  callbacks.onStdout?.(Buffer.from(commandResult.stderr + "\n"));                  
 
                   if (!result.success) {
                     commandResult.code = 1;
-                    callbacks.onStderr?.(Buffer.from(result.error!)); //Print pretty error from cl/rccl Mapepire execution
+                    callbacks.onStderr?.(Buffer.from(result.error! + "\n")); //Print pretty error from cl/rccl Mapepire execution
                   }
                 }
                 catch (error: unknown) {
                   //unexpected error (Mapepire exception, ...)
                   commandResult.code = -1;
                   commandResult.stderr = error instanceof Error ? error.message : String(error);
-                  callbacks.onStderr?.(Buffer.from(commandResult.stderr));
+                  callbacks.onStderr?.(Buffer.from(commandResult.stderr + "\n"));
                 }
                 finally {                  
                   done();
@@ -152,10 +152,10 @@ export namespace CompileTools {
                   ))                  
                   order by CREATION_TIMESTAMP, SPOOLED_FILE_NUMBER, ORDINAL_POSITION
                 `)).map(row => row.LINE as string).join("\n");
-                callbacks.onStdout?.(Buffer.from(`\nSpooled files:\n${commandResult.stdout}`));
+                callbacks.onStdout?.(Buffer.from(`\nSpooled files:\n${commandResult.stdout}\n`));
               } catch (e) {
                 commandResult.code = 2;
-                callbacks.onStderr?.(Buffer.from(`Failed to get spool output: ${JSON.stringify(e, undefined, 2)}`));
+                callbacks.onStderr?.(Buffer.from(`Failed to get spool output: ${JSON.stringify(e, undefined, 2)}\n`));
               }
 
               if (!connection.getConfig().keepActionSpooledFiles) {
