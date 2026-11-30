@@ -143,8 +143,8 @@ export function initializeEnvironmentView(context: vscode.ExtensionContext) {
     vscode.commands.registerCommand("code-for-ibmi.environment.refresh", () => environmentView.refresh()),
     vscode.commands.registerCommand("code-for-ibmi.environment.refresh.item", (item: BrowserItem) => environmentView.refresh(item)),
     vscode.commands.registerCommand("code-for-ibmi.environment.reveal", (item: BrowserItem, options?: FocusOptions) => environmentTreeViewer.reveal(item, options)),
-    vscode.commands.registerCommand("code-for-ibmi.environment.connection.showJobLog", async (jobName?: string) => {
-      const sqlJobId = jobName || instance.getConnection()?.getSqlJobId();
+    vscode.commands.registerCommand("code-for-ibmi.environment.connection.showJobLog", async (jobNode?: SqlJobItem) => {
+      const sqlJobId = jobNode?.description || instance.getConnection()?.getSqlJobId();
       if (!sqlJobId) {
         vscode.window.showWarningMessage(l10n.t("No active SQL job found."));
         return;
