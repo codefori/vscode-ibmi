@@ -10,7 +10,7 @@
 // Available from @BobCozzi at: https://github.com/bobcozzi/open-UDTF
 ////////////////////////////////////////////////////////////////////////
 
-ctl-opt main(main) OPTION(*SRCSTMT);
+ctl-opt main(main) OPTION(*SRCSTMT) ccsid(*exact);
 
 /if defined(*CRTBNDRPG)
 ctl-opt DFTACTGRP(*NO) ACTGRP(*CALLER);
