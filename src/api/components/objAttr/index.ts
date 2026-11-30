@@ -7,7 +7,7 @@ const OBJ_ATTR_RPGLE_SOURCE = require("./OBJ_ATTR.rpgle");
 
 export class ObjAttr implements IBMiComponent {
   static readonly ID = "obj_attr";
-  static readonly VERSION = 3;
+  static readonly VERSION = 4;
   static readonly SIGNATURE = `OBJ_ATTR:${ObjAttr.VERSION}`;
   static readonly PGM_NAME = "OBJ_ATTR";
   static readonly SPECIFIC_NAME = "OBJ_ATTR";
