@@ -1222,7 +1222,10 @@ export default class IBMi {
   }
 
   async sendQsh(options: CommandData) {
-    options.stdin = options.command;
+    // IBMi.locale is for the PASE side of qsh (#2531). QShell inherits it but cannot resolve it
+    // (it expects a *LOCALE object path), so it falls back to the C locale, CCSID 37, and on a
+    // job with another CCSID grep misreads pattern characters (#3555). Use the job's own locale.
+    options.stdin = `unset LC_ALL\n${options.command}`;
 
     let qshExecutable = `/QOpenSys/usr/bin/qsh`;
 
