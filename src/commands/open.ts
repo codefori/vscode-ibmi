@@ -9,12 +9,17 @@ import { VscodeTools } from "../ui/Tools";
 
 const CLEAR_RECENT = `$(trash) ${l10n.t('Clear recently opened')}`;
 const CLEAR_CACHED = `$(trash) ${l10n.t('Clear cached')}`;
+const GO_TO_FILE_ACTIVE_CONTEXT = `code-for-ibmi:goToFileActive`;
+
+/** Edits the path of the active item of the Go To quick pick, if it is open */
+let editActiveGoToItem: (() => void) | undefined;
 
 export type OpenEditableOptions = QsysFsOptions & { position?: Range };
 
 export function registerOpenCommands(instance: Instance): Disposable[] {
 
   return [
+    commands.registerCommand(`code-for-ibmi.goToFile.editActivePath`, () => editActiveGoToItem?.()),
     commands.registerCommand(`code-for-ibmi.openEditable`, async (path: string, options?: OpenEditableOptions) => {
       const connection = instance.getConnection()!;
       //console.log(path);
@@ -438,16 +443,37 @@ export function registerOpenCommands(instance: Instance): Disposable[] {
             quickPick.hide();
           }
         } else if (event.button.iconPath === editIcon) {
-          // Drop the autosuggest results, otherwise they'd replace the entry matching the edited path
-          filteredItems = [];
-          // The entry matching the typed value is upper cased: keep what was typed, since IFS paths can be case sensitive
-          if (connection.upperCaseName(event.item.label) !== connection.upperCaseName(quickPick.value)) {
-            quickPick.value = event.item.label;
-          }
+          editPath(event.item);
         }
       });
 
-      quickPick.onDidHide(() => quickPick.dispose());
+      const editPath = (item: QuickPickItem) => {
+        // Only real paths can be edited: skip separators, loading and clear entries
+        if (item.kind === QuickPickItemKind.Separator || [LOADING_LABEL, CLEAR_RECENT, CLEAR_CACHED].includes(item.label)) {
+          return;
+        }
+        // Drop the autosuggest results, otherwise they'd replace the entry matching the edited path
+        filteredItems = [];
+        // The entry matching the typed value is upper cased: keep what was typed, since IFS paths can be case sensitive
+        if (connection.upperCaseName(item.label) !== connection.upperCaseName(quickPick.value)) {
+          quickPick.value = item.label;
+        }
+      };
+
+      // Tab edits the path of the active item (see the keybinding in package.json)
+      editActiveGoToItem = () => {
+        const [activeItem] = quickPick.activeItems;
+        if (activeItem) {
+          editPath(activeItem);
+        }
+      };
+      commands.executeCommand(`setContext`, GO_TO_FILE_ACTIVE_CONTEXT, true);
+
+      quickPick.onDidHide(() => {
+        editActiveGoToItem = undefined;
+        commands.executeCommand(`setContext`, GO_TO_FILE_ACTIVE_CONTEXT, false);
+        quickPick.dispose();
+      });
       quickPick.show();
 
     }),
