@@ -1277,6 +1277,11 @@
 				"icon": "$(go-to-file)"
 			},
 			{
+				"command": "code-for-ibmi.goToFile.editActivePath",
+				"title": "Edit Path of Active Go to File Entry",
+				"category": "IBM i"
+			},
+			{
 				"command": "code-for-ibmi.toggleSourceDateGutter",
 				"enablement": "code-for-ibmi:connected",
 				"title": "Toggle Source Date Gutter",
@@ -2198,6 +2203,11 @@
 				"mac": "cmd+alt+o"
 			},
 			{
+				"command": "code-for-ibmi.goToFile.editActivePath",
+				"key": "tab",
+				"when": "inQuickOpen && code-for-ibmi:goToFileActive"
+			},
+			{
 				"command": "code-for-ibmi.showAdditionalSettings",
 				"key": "ctrl+alt+,",
 				"mac": "cmd+alt+,"
@@ -2606,6 +2616,10 @@
 				},
 				{
 					"command": "code-for-ibmi.compareWithEachOther",
+					"when": "never"
+				},
+				{
+					"command": "code-for-ibmi.goToFile.editActivePath",
 					"when": "never"
 				},
 				{
