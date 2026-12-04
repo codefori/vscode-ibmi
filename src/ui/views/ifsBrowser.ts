@@ -1343,8 +1343,10 @@ export class ShortcutDecorationProvider implements FileDecorationProvider {
   private readonly _onDidChangeFileDecorations = new vscode.EventEmitter<vscode.Uri | vscode.Uri[] | undefined>();
   readonly onDidChangeFileDecorations = this._onDidChangeFileDecorations.event;
 
+  private missingShortcuts?: Promise<string[]>;
+
   async provideFileDecoration(uri: Uri, token: CancellationToken) {
-    if (uri.scheme === 'shortcut' && !await instance.getConnection()?.getContent().isDirectory(uri.path)) {
+    if (uri.scheme === 'shortcut' && (await (this.missingShortcuts ??= this.findMissingShortcuts())).includes(uri.path)) {
       return {
         badge: '⚠',
         color: new ThemeColor('errorForeground'),
@@ -1353,7 +1355,16 @@ export class ShortcutDecorationProvider implements FileDecorationProvider {
     }
   }
 
+  /** Checks all the shortcuts at once, in a single command: one command per shortcut opens more SSH channels than the server allows */
+  private async findMissingShortcuts() {
+    const connection = instance.getConnection();
+    const shortcuts = connection?.getConfig().ifsShortcuts || [];
+    const directories = await connection?.getContent().isDirectory(shortcuts) || [];
+    return shortcuts.filter((_, index) => !directories[index]);
+  }
+
   refresh(uri?: vscode.Uri | vscode.Uri[]) {
+    this.missingShortcuts = undefined;
     this._onDidChangeFileDecorations.fire(uri);
   }
 }
