@@ -160,6 +160,33 @@ describe('Encoding tests', { concurrent: true }, () => {
     expect(paseTextResultB?.stdout).toBe(text);
   });
 
+  it('QShell keeps the job locale', async () => {
+    // IBMi.locale is meant for the PASE side of qsh. QShell expects a *LOCALE object path,
+    // cannot resolve EN_US.UTF-8 and would fall back to the C locale (CCSID 37).
+    const result = await connection.sendQsh({ command: `echo "[$LC_ALL]"` });
+
+    expect(result.code).toBe(0);
+    expect(result.stdout).toBe(`[]`);
+  });
+
+  it('Search patterns through QShell', async () => {
+    // | [ ] move between EBCDIC code pages. When QShell parses a pattern in a locale whose
+    // code page differs from the job CCSID, grep matches nothing and reports no error.
+    await connection.withTempDirectory(async tempDir => {
+      const file = path.posix.join(tempDir, `patterns.txt`);
+      const grep = (options: string) => connection.runCommand({
+        command: `/usr/bin/grep -c ${options} ${file}`,
+        environment: `qsh`,
+        noLibList: true
+      });
+
+      await connection.sendQsh({ command: `echo alpha > ${file} && echo beta >> ${file}` });
+
+      expect((await grep(`-e alpha -e beta`)).stdout).toBe(`2`);
+      expect((await grep(`'[ab]lpha'`)).stdout).toBe(`1`);
+    });
+  });
+
   it('streamfileResolve with dollar', async () => {
     await connection.withTempDirectory(async tempDir => {
       const tempFile = path.posix.join(tempDir, `$hello`);
