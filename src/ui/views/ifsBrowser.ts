@@ -5,10 +5,11 @@ import vscode, { CancellationToken, FileDecorationProvider, FileType, l10n, Them
 import { existsSync, mkdirSync, readdirSync, rmdirSync, statSync } from "fs";
 import IBMi from "../../api/IBMi";
 import { SortOptions } from "../../api/IBMiContent";
+import { parseFileNamePattern } from "../../api/Filter";
 import { SearchTools } from "../../api/SearchTools";
 import { Tools } from "../../api/Tools";
 import { instance } from "../../instantiate";
-import { FocusOptions, IFS_BROWSER_MIMETYPE, IFSFile, OBJECT_BROWSER_MIMETYPE, SearchHit, SearchResults, URI_LIST_MIMETYPE, URI_LIST_SEPARATOR, WithPath } from "../../typings";
+import { ConnectionConfig, FocusOptions, IFS_BROWSER_MIMETYPE, IFSFile, OBJECT_BROWSER_MIMETYPE, SearchHit, SearchResults, URI_LIST_MIMETYPE, URI_LIST_SEPARATOR, WithPath } from "../../typings";
 import { VscodeTools } from "../Tools";
 import { BrowserItem, BrowserItemParameters } from "../types";
 
@@ -91,7 +92,8 @@ class IFSBrowser implements vscode.TreeDataProvider<BrowserItem> {
   }
 
   getShortCuts() {
-    return instance.getConnection()?.getConfig().ifsShortcuts.map(directory => new IFSShortcutItem(directory)) || [];
+    const config = instance.getConnection()?.getConfig();
+    return config?.ifsShortcuts.map(directory => new IFSShortcutItem(directory, config.ifsShortcutPatterns?.[directory])) || [];
   }
 
   getParent(item: BrowserItem) {
@@ -199,8 +201,12 @@ class IFSFileItem extends IFSItem {
 }
 
 class IFSDirectoryItem extends IFSItem {
-  constructor(file: IFSFile, parent?: IFSDirectoryItem) {
+  /** Filename pattern applied to the streamfiles of this directory and its subdirectories (inherited from the shortcut) */
+  readonly fileNamePattern?: string;
+
+  constructor(file: IFSFile, parent?: IFSDirectoryItem, fileNamePattern?: string) {
     super(file, { state: vscode.TreeItemCollapsibleState.Collapsed, parent })
+    this.fileNamePattern = fileNamePattern ?? parent?.fileNamePattern;
     const protectedDir = this.isProtected();
     this.contextValue = `directory${protectedDir ? `_protected` : ``}`;
     this.iconPath = protectedDir ? new vscode.ThemeIcon("lock-small") :
@@ -215,11 +221,14 @@ class IFSDirectoryItem extends IFSItem {
       const config = connection.getConfig();
       try {
         const showHidden = config.showHiddenFiles;
+        const fileNameFilter = parseFileNamePattern(this.fileNamePattern);
         const filterIFSFile = (file: IFSFile, type: "directory" | "streamfile") => file.type === type && (showHidden || !file.name.startsWith(`.`) || alwaysShow(file.name));
         const objects = await content.getFileList(this.path, this.sort, handleFileListErrors);
         const directories = objects.filter(f => filterIFSFile(f, "directory"));
-        const streamFiles = objects.filter(f => filterIFSFile(f, "streamfile"));
-        await storeIFSList(this.path, streamFiles.map(o => o.name));
+        const allStreamFiles = objects.filter(f => filterIFSFile(f, "streamfile"));
+        const streamFiles = allStreamFiles.filter(f => fileNameFilter.test(f.name));
+        //The filename pattern only filters what is displayed: the stored source list remains complete
+        await storeIFSList(this.path, allStreamFiles.map(o => o.name));
         return [...directories.map(directory => new IFSDirectoryItem(directory, this)),
         ...streamFiles.map(file => new IFSFileItem(file, this))];
       } catch (e: any) {
@@ -233,14 +242,23 @@ class IFSDirectoryItem extends IFSItem {
 }
 
 class IFSShortcutItem extends IFSDirectoryItem {
-  constructor(readonly shortcut: string) {
-    super({ name: shortcut, path: shortcut, type: "directory" })
+  constructor(readonly shortcut: string, fileNamePattern?: string) {
+    super({ name: shortcut, path: shortcut, type: "directory" }, undefined, fileNamePattern?.trim() || undefined)
 
     const protectedDir = this.isProtected();
     this.contextValue = `shortcut${protectedDir ? `_protected` : ``}`;
     this.iconPath = new vscode.ThemeIcon(protectedDir ? "lock-small" : "folder-library");
-    this.tooltip = ``;
+    this.description = this.fileNamePattern;
+    this.tooltip = this.fileNamePattern ? l10n.t(`Filename pattern: {0}`, this.fileNamePattern) : ``;
     this.resourceUri = Uri.parse(`shortcut:${shortcut}`);
+  }
+
+  sortBy(sort: SortOptions) {
+    super.sortBy(sort);
+    //Keep the filename pattern visible next to the sort indicator
+    if (this.fileNamePattern) {
+      this.description = `${this.fileNamePattern} ${this.description}`;
+    }
   }
 }
 
@@ -458,6 +476,7 @@ export function initializeIFSBrowser(context: vscode.ExtensionContext) {
         try {
           if (toBeRemoved.length) {
             config.ifsShortcuts = shortcuts.filter(path => !toBeRemoved.includes(path));
+            removeShortcutPatterns(config, toBeRemoved);
             await IBMi.connectionManager.update(config);
             if (IBMi.connectionManager.get(`autoRefresh`)) {
               ifsBrowser.refresh();
@@ -465,6 +484,37 @@ export function initializeIFSBrowser(context: vscode.ExtensionContext) {
           }
         } catch (e) {
           console.log(e);
+        }
+      }
+    }),
+
+    vscode.commands.registerCommand(`code-for-ibmi.setIFSShortcutPattern`, async (node: IFSShortcutItem) => {
+      const connection = instance.getConnection();
+      if (connection && node) {
+        const config = connection.getConfig();
+        const pattern = await vscode.window.showInputBox({
+          title: l10n.t(`Filename pattern for {0}`, node.path),
+          prompt: l10n.t(`Comma-separated filename patterns. Use * for any characters and ? for a single character (e.g. *.rpgle, *.sqlrpgle). Leave empty to show all files.`),
+          placeHolder: `*.rpgle, *.sqlrpgle`,
+          value: node.fileNamePattern
+        });
+
+        if (pattern !== undefined) {
+          try {
+            const patterns = { ...config.ifsShortcutPatterns };
+            const cleanPattern = pattern.split(`,`).map(p => p.trim()).filter(Boolean).join(`, `);
+            if (cleanPattern) {
+              patterns[node.path] = cleanPattern;
+            }
+            else {
+              delete patterns[node.path];
+            }
+            config.ifsShortcutPatterns = patterns;
+            await IBMi.connectionManager.update(config);
+            ifsBrowser.refresh();
+          } catch (e) {
+            console.log(e);
+          }
         }
       }
     }),
@@ -835,6 +885,7 @@ Please type "{0}" to confirm deletion.`, dirName);
                   const detail = deletedShortcuts.length === 1 ? undefined : deletedShortcuts.map(i => `- ${i}`).join("\n");
                   if (await vscode.window.showWarningMessage(message, { modal: true, detail }, l10n.t(`Yes`))) {
                     config.ifsShortcuts = shortcuts.filter(path => !deletedShortcuts.includes(path));
+                    removeShortcutPatterns(config, deletedShortcuts);
                     await IBMi.connectionManager.update(config);
                   }
                 }
@@ -1226,6 +1277,14 @@ vscode.commands.registerCommand(`code-for-ibmi.ifs.toggleShowHiddenFiles`, async
 function handleFileListErrors(errors: string[]) {
   errors.forEach(error => vscode.window.showErrorMessage(error));
   vscode.window.showErrorMessage(l10n.t(`{0} {1} occurred while listing files.`, errors.length, errors.length > 1 ? l10n.t(`errors`) : l10n.t(`error`)));
+}
+
+function removeShortcutPatterns(config: ConnectionConfig, shortcuts: string[]) {
+  if (config.ifsShortcutPatterns) {
+    const patterns = { ...config.ifsShortcutPatterns };
+    shortcuts.forEach(shortcut => delete patterns[shortcut]);
+    config.ifsShortcutPatterns = patterns;
+  }
 }
 
 function storeIFSList(path: string, list: string[]) {

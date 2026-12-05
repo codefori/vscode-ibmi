@@ -109,6 +109,8 @@ export interface ConnectionProfile {
   libraryList: string[]
   objectFilters: ObjectFilters[]
   ifsShortcuts: string[]
+  /** Filename pattern (e.g. `*.rpgle, *.sqlrpgle`) applied to the streamfiles shown under an IFS shortcut, keyed by shortcut path */
+  ifsShortcutPatterns?: Record<string, string>
   customVariables: CustomVariable[]
   setLibraryListCommand?: string
   iasp?: string
