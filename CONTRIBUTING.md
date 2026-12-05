@@ -93,3 +93,4 @@ Thanks so much to everyone [who has contributed](https://github.com/codefori/vsc
 * [@arora23saurabh](https://github.com/arora23saurabh)
 * [@benetti-marco](https://github.com/benetti-marco)
 * [@kzeroa](https://github.com/kzeroa)
+* [@andreas-prouza](https://github.com/andreas-prouza)
