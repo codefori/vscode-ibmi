@@ -10,6 +10,7 @@ export const SERVER_SETTINGS_CACHE_KEY = (name: string) => SERVER_SETTINGS_CACHE
 const PREVIOUS_SEARCH_TERMS_KEY = `prevSearchTerms`;
 const PREVIOUS_FIND_TERMS_KEY = `prevFindTerms`;
 const PREVIOUS_DOWNLOAD_LOCATION = `previousDownloadLocation`;
+const GLOBAL_MESSAGE_SHOWN_KEY = `globalMessageShown`;
 
 export type PathContent = Record<string, string[]>;
 export type DeploymentPath = Record<string, string>;
@@ -146,6 +147,25 @@ export class CodeForIStorage {
     const lastLocation = this.internalStorage.get<string>(PREVIOUS_DOWNLOAD_LOCATION);
     if (location && location !== lastLocation) {
       await this.internalStorage.set(PREVIOUS_DOWNLOAD_LOCATION, location);
+    }
+  }
+
+  hasMessageBeenShown(messageId: string): boolean {
+    const shownMessages = this.internalStorage.get<string[]>(GLOBAL_MESSAGE_SHOWN_KEY) || [];
+    return shownMessages.includes(messageId);
+  }
+
+  async markMessageAsShown(messageId: string): Promise<void> {
+    const shownMessages = this.internalStorage.get<string[]>(GLOBAL_MESSAGE_SHOWN_KEY) || [];
+    if (!shownMessages.includes(messageId)) {
+      await this.internalStorage.set(GLOBAL_MESSAGE_SHOWN_KEY, [...shownMessages, messageId]);
+    }
+  }
+
+  async unmarkMessageAsShown(messageId: string): Promise<void> {
+    const shownMessages = this.internalStorage.get<string[]>(GLOBAL_MESSAGE_SHOWN_KEY) || [];
+    if (shownMessages.includes(messageId)) {
+      await this.internalStorage.set(GLOBAL_MESSAGE_SHOWN_KEY, shownMessages.filter(message => message !== messageId));
     }
   }
 }
