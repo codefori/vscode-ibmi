@@ -138,6 +138,7 @@ export default class IBMi {
 
   private sqlJob: SQLJob | undefined;
   private noRCCLsupport = false;
+  private clJob: string | undefined;
   asyncLock = new AsyncLock();
 
   private libraryAsps = new Map<string, string>();
@@ -686,6 +687,24 @@ export default class IBMi {
               };
               this.noRCCLsupport = version.major < 2 || (version.major == 2 && version.minor < 5);
               this.appendOutput(`Mapepire server version: ${version.major}.${version.minor}.${version.patch} - rccl support: ${this.noRCCLsupport ? "no" : "yes"}\n\n`);
+            }
+
+            if (!this.noRCCLsupport) {
+              await this.sqlJob.rcclcommand("QSYS/CHKOBJ QSYS *LIB");
+              try {
+                //Mapepire needs to be >= 2.6.0 to retrieve the CL job id with a request
+                this.clJob = (await this.sqlJob.getrcclJob()).job;
+              }
+              catch (error) {
+                //Fallback to using plain CL to get the job ID
+                const result = await this.sqlJob.rcclcommand("RUNSQL SQL('call SYSTOOLS.LPRINTF(JOB_NAME)')");
+                if (result.success && result.data.length) {
+                  this.clJob = result.data[0].text;
+                }
+                else {
+                  this.appendOutput(`\nFailed to retrieve remote CL job id: ${result.error}\n`)
+                }
+              }
             }
           }
         }
@@ -1304,6 +1323,10 @@ export default class IBMi {
     return this.sqlJob?.id;
   }
 
+  public getCLJobId() {
+    return this.clJob;
+  }
+
   public getSqlJobJDBCOptions() {
     return this.sqlJob?.options;
   }
@@ -1513,8 +1536,8 @@ export default class IBMi {
         }));
       }
       this.appendOutput(`${log}-> ${commandResult.success ? "OK" : "Failed"} (${commandResult.execution_time} ms)${commandResult.data.length ? "\n" + commandResult.data.map(message => `\t[${message.id}] ${message.text}`).join("\n") : ''}\n\n`);
-      
-      result = {...commandResult, ...{ data: [...result.data, ...commandResult.data] }};
+
+      result = { ...commandResult, ...{ data: [...result.data, ...commandResult.data] } };
 
       if (!commandResult.success) {
         break;
@@ -1592,7 +1615,7 @@ export default class IBMi {
   }
 
   async getCLDoc(path: string) {
-    if(this.sqlJob) {
+    if (this.sqlJob) {
       return this.sqlJob.getClDoc(path);
     } else {
       throw new Error(`There is no way to run SQL on this system.`);
@@ -1600,7 +1623,7 @@ export default class IBMi {
   }
 
   async getCmdXml(path: string) {
-    if(this.sqlJob) {
+    if (this.sqlJob) {
       return this.sqlJob.getCmdXml(path);
     } else {
       throw new Error(`There is no way to run SQL on this system.`);
@@ -1699,9 +1722,13 @@ export default class IBMi {
    */
   async setCurrentASP(asp?: string) {
     if (asp !== this.currentASP) {
-      await Promise.all([
-        this.runSQL('connect reset').then(() => asp ? this.runSQL(`connect to ${asp}`) : undefined),
-      ]);
+      await this.runSQL('connect reset').then(() => asp ? this.runSQL(`connect to ${asp}`) : undefined);
+      if (!this.noRCCLsupport) {
+        const result = await this.runCL(`QSYS/SETASPGRP ASPGRP(${asp || "*NONE"})`);
+        if (!result.success) {
+          throw new Error(`Failed to set ASP ${asp || "*NONE"}: ${result.error}`)
+        }
+      }
       this.currentASP = asp;
       this.appendOutput(`Switched to ${asp || 'default'} ASP\n`);
     }

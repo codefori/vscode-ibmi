@@ -875,14 +875,22 @@ export default class IBMiContent {
   }
 
   /**
-   * Return `true` if `remotePath` denotes a directory
+   * Return `true` if `remotePath` denotes a directory.
+   * Several paths can be checked at once, in a single command; the results are in the same order as the paths.
    *
    * @param remotePath: a remote IFS path
    */
-  async isDirectory(remotePath: string) {
-    return (await this.ibmi.sendCommand({
-      command: `cd ${Tools.escapePath(remotePath)}`
-    })).code === 0;
+  async isDirectory(remotePath: string): Promise<boolean>;
+  async isDirectory(remotePaths: string[]): Promise<boolean[]>;
+  async isDirectory(remotePaths: string | string[]) {
+    const list = Array.isArray(remotePaths) ? remotePaths : [remotePaths];
+    if (!list.length) {
+      return [];
+    }
+
+    const result = await this.ibmi.sendCommand({ command: list.map(remotePath => `test -d "${Tools.escapePath(remotePath, true)}" && echo 1 || echo 0`).join(`; `) });
+    const directories = result.stdout.split(`\n`).map(line => line.trim() === `1`);
+    return Array.isArray(remotePaths) ? list.map((_, index) => directories[index] || false) : directories[0] || false;
   }
 
   async checkObject(object: { library: string, name: string, type: string, member?: string }, authorities: Authority[] = [`*NONE`]) {

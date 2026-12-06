@@ -107,6 +107,12 @@ export function registerOpenCommands(instance: Instance): Disposable[] {
         tooltip: l10n.t(`Compare with Active File`)
       };
 
+      const editIcon = new ThemeIcon('edit');
+      const editButton: QuickInputButton = {
+        iconPath: editIcon,
+        tooltip: l10n.t(`Edit path`)
+      };
+
       const LOADING_LABEL = l10n.t(`Please wait`);
       const connection = instance.getConnection();
       const storage = instance.getStorage();
@@ -140,12 +146,12 @@ export function registerOpenCommands(instance: Instance): Disposable[] {
       const recentItems: QuickPickItem[] = recent.map(item => ({
         label: item,
         iconPath: content.isProtectedPath(item) ? protectedIcon : undefined,
-        buttons: [compareButton]
+        buttons: [editButton, compareButton]
       }));
       const listItems: QuickPickItem[] = list.map(item => ({
         label: item,
         iconPath: content.isProtectedPath(item) ? protectedIcon : undefined,
-        buttons: [compareButton]
+        buttons: [editButton, compareButton]
       }));
 
       const quickPick = window.createQuickPick();
@@ -194,7 +200,7 @@ export function registerOpenCommands(instance: Instance): Disposable[] {
           if (!starRemoved && !list.includes(connection.upperCaseName(quickPick.value))) {
             quickPick.items = [connection.upperCaseName(quickPick.value), ...list].map(label => ({
               label: label,
-              buttons: [compareButton]
+              buttons: [editButton, compareButton]
             }));
           }
         }
@@ -303,7 +309,8 @@ export function registerOpenCommands(instance: Instance): Disposable[] {
               const listMember = resultSet.map(row => ({
                 label: selectionSplit[0] + '/' + selectionSplit[1] + '/' + String(row.SYSTEM_TABLE_MEMBER) + '.' + String(row.SOURCE_TYPE),
                 description: String(row.PARTITION_TEXT),
-                iconPath: memberLibraryProtected ? protectedIcon : undefined
+                iconPath: memberLibraryProtected ? protectedIcon : undefined,
+                buttons: [editButton]
               }))
 
               filteredItems = listMember.filter(member => member.label.startsWith(selectionSplit[0] + '/' + selectionSplit[1] + '/' + filterText));
@@ -429,6 +436,13 @@ export function registerOpenCommands(instance: Instance): Disposable[] {
             currentFile = editor.document.uri;
             commands.executeCommand(`vscode.diff`, currentFile, path);
             quickPick.hide();
+          }
+        } else if (event.button.iconPath === editIcon) {
+          // Drop the autosuggest results, otherwise they'd replace the entry matching the edited path
+          filteredItems = [];
+          // The entry matching the typed value is upper cased: keep what was typed, since IFS paths can be case sensitive
+          if (connection.upperCaseName(event.item.label) !== connection.upperCaseName(quickPick.value)) {
+            quickPick.value = event.item.label;
           }
         }
       });

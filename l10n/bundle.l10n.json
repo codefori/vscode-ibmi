@@ -138,6 +138,7 @@
   "Duplicate": "Duplicate",
   "Duplicate action \"{0}\"": "Duplicate action \"{0}\"",
   "Edit action \"{0}\"": "Edit action \"{0}\"",
+  "Edit path": "Edit path",
   "Enable this option to use the SSH agent for authentication. The agent must be running, and the identities must have been imported.": "Enable this option to use the SSH agent for authentication. The agent must be running, and the identities must have been imported.",
   "Enter find term or select one of the previous find terms.": "Enter find term or select one of the previous find terms.",
   "Enter find term.": "Enter find term.",

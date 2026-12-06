@@ -122,21 +122,7 @@ async function updateConnectedBar() {
     const debugRunning = await isDebugEngineRunning();
     const connectedBarItemTooltips: String[] = systemReadOnly ? [`[System-wide read only](https://codefori.github.io/docs/settings/system/)`] : [];
 
-    const sqlJobId = connection.getSqlJobId();
-    const jdbcOptions = connection.getSqlJobJDBCOptions() || {};
-
-    const jdbcInfo = [
-      `Active JDBC connection options:`,
-      ``,
-      ...Object.entries(jdbcOptions).map(([key, value], index) => `${index + 1}. ${String(key).toUpperCase()}: \`${String(value).toUpperCase()}\``)
-    ].join(`\n`);
-    const sqlJobInfo = sqlJobId ? `[Job: ${sqlJobId}](command:code-for-ibmi.copyJobId)` : ``;
-    const jobLogInfo = sqlJobId ? `[$(info) View Job Log](command:code-for-ibmi.showJobLog?${encodeURIComponent(JSON.stringify([sqlJobId]))})` : ``;
-
     connectedBarItemTooltips.push(
-      sqlJobInfo,
-      jobLogInfo,
-      jdbcInfo,
       `[$(settings-gear) Settings](command:code-for-ibmi.showAdditionalSettings)`,
       terminalMenuItem,
       componentsMenuItem,

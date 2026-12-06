@@ -164,7 +164,7 @@ class CreateFilterItem extends BrowserItem {
   constructor() {
     super(`${vscode.l10n.t(`Create new filter`)}...`, { icon: "add" });
     this.command = {
-      command: `code-for-ibmi.maintainFilter`,
+      command: `code-for-ibmi.createFilter`,
       title: `Create new filter`
     };
   }
