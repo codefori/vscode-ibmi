@@ -37,7 +37,7 @@ export namespace SearchTools {
             detailedMembers = members;
             memberFilter = "*.MBR";
           } else {
-            memberFilter = members.map(member => quoteGlob(`${member.name}.MBR`)).join(` `);
+            memberFilter = members.map(member => quoteGlob(connection.sysNameInAmerican(`${member.name}.MBR`))).join(` `);
           }
         }
 
