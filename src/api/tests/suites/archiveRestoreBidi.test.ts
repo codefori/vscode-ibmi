@@ -8,17 +8,18 @@ describe("archive restore JDBC settings migration", () => {
     await manager.updateAll([{
       name: "migration", enableSourceDates: false,
       sourceBidiEnabled: enabled, sourceBidiStringType: "11",
-      sourceBidiImplicitReordering: false, sourceBidiNumericOrdering: true,
+      sourceBidiImplicitReordering: false, sourceBidiNumericOrdering: true, sourceBidiWordBreak: enabled,
     } as ConnectionConfig]);
     const config = await manager.load("migration");
     expect(config.archiveRestoreBidiEnabled).toBe(enabled);
     expect(config.archiveRestoreBidiStringType).toBe("11");
     expect(config.archiveRestoreBidiImplicitReordering).toBe(false);
     expect(config.archiveRestoreBidiNumericOrdering).toBe(true);
+    expect(config.archiveRestoreBidiWordBreak).toBe(enabled);
 
     Object.assign(config, {
       sourceBidiEnabled: !enabled, sourceBidiStringType: "4",
-      sourceBidiImplicitReordering: true, sourceBidiNumericOrdering: false,
+      sourceBidiImplicitReordering: true, sourceBidiNumericOrdering: false, sourceBidiWordBreak: !enabled,
     });
     await manager.update(config);
     const reloaded = await manager.load("migration");
@@ -26,6 +27,7 @@ describe("archive restore JDBC settings migration", () => {
     expect(reloaded.archiveRestoreBidiStringType).toBe("11");
     expect(reloaded.archiveRestoreBidiImplicitReordering).toBe(false);
     expect(reloaded.archiveRestoreBidiNumericOrdering).toBe(true);
+    expect(reloaded.archiveRestoreBidiWordBreak).toBe(enabled);
 
     reloaded.archiveRestoreBidiStringType = "8";
     await manager.update(reloaded);
@@ -46,4 +48,13 @@ describe("archive restore JDBC settings migration", () => {
     expect(config.archiveRestoreBidiImplicitReordering).toBe(false);
     expect(config.archiveRestoreBidiNumericOrdering).toBe(false);
   });
+});
+
+
+it("leaves experimental word break off for existing connections", async () => {
+  const manager = new ConnectionManager();
+  await manager.updateAll([{ name: "existing" } as ConnectionConfig]);
+  const config = await manager.load("existing");
+  expect(config.sourceBidiWordBreak).toBe(false);
+  expect(config.archiveRestoreBidiWordBreak).toBe(false);
 });

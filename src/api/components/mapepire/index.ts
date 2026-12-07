@@ -36,9 +36,9 @@ export class Mapepire implements IBMiComponent {
     return this.status;
   }
 
-  public async newJob(connection: IBMi, options?: { javaPath?: string, jdbc?: JDBCOptions, application?: string }) {
+  public async newJob(connection: IBMi, options?: { javaPath?: string, jdbc?: JDBCOptions, application?: string, jvmArgs?: string[], forceSshSingle?: boolean }) {
     const config = connection.getConfig();
-    const useServer = config.mapepireUseServer;
+    const useServer = config.mapepireUseServer && !options?.forceSshSingle;
     const jdbcOptions: JDBCOptions = { ...options?.jdbc };
     const sqlJob = useServer ?
       //websocket client
@@ -49,6 +49,7 @@ export class Mapepire implements IBMiComponent {
         sshSingle: {
           ...createNodeSSHConnection(connection.client!),
           javaPath: getJavaPath(connection, options?.javaPath),
+          jvmArgs: options?.jvmArgs,
           privateInstallDir: this.installDirectory,
         },
         sshSingleTechnique: "tcp"

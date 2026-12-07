@@ -188,20 +188,24 @@ async function readRecordLength(connection: IBMi, uri: vscode.Uri, alias: string
 async function saveRowsToHost(connection: IBMi, uri: vscode.Uri, rows: [number, number, string][], recordLength: number, bidiPurpose: SourceBidiPurpose = "source") {
     const { library, file, name } = connection.parserMemberPath(uri.path);
     const config = connection.getConfig();
-    let sourceCcsid = 0;
-    if (config.ccsidConversionSaveEnabled ?? config.ccsidConversionEnabled) {
-        const [columnInfo] = await connection.runSQL(
-            `select CCSID from QSYS2.SYSCOLUMNS where (TABLE_SCHEMA, TABLE_NAME, COLUMN_NAME) = ('${library}', '${file}', 'SRCDTA')`
-        ) as { CCSID: number }[];
-        sourceCcsid = Number(columnInfo?.CCSID) || 0;
-    }
-    const { requiresConversion, targetCcsid } = Tools.determineCcsidConversion(sourceCcsid, config, "save");
-    const castCCSID = requiresConversion ? ` CCSID ${targetCcsid}` : ``;
-
     const targetAlias = buildTempObjectName(`C4I_MBR_ALIAS`, library, file, name);
     const stagingTable = buildTempObjectName(`C4I_SRCSAVE`, library, file, name);
     const backupTable = buildTempObjectName(`C4I_BACKUP`, library, file, name);
-    await withSourceBidiSQL(connection, async ({ runSQL }) => {
+    await withSourceBidiSQL(connection, async ({ runSQL, usesBidi }) => {
+        let sourceCcsid = 0;
+        if (usesBidi || (config.ccsidConversionSaveEnabled ?? config.ccsidConversionEnabled)) {
+            const [columnInfo] = await runSQL(
+                `select CCSID from QSYS2.SYSCOLUMNS where (TABLE_SCHEMA, TABLE_NAME, COLUMN_NAME) = ('${library}', '${file}', 'SRCDTA')`
+            ) as { CCSID: number }[];
+            sourceCcsid = Number(columnInfo?.CCSID) || 0;
+            if (usesBidi && !sourceCcsid) {
+                throw new Error(`Cannot determine SRCDTA CCSID for ${library}/${file}; JDBC BiDi save was not attempted.`);
+            }
+        }
+        const { requiresConversion, targetCcsid } = Tools.determineCcsidConversion(sourceCcsid, config, "save");
+        const textCcsid = usesBidi && sourceCcsid !== 65535 ? sourceCcsid : requiresConversion ? targetCcsid : 0;
+        const castCCSID = textCcsid ? ` CCSID ${textCcsid}` : ``;
+
         const startedAt = Date.now();
         let completed = false;
 

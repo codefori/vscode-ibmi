@@ -65,7 +65,7 @@ export class ExtendedIBMiContent {
           if (columnCcsid === IBMi.CCSID_NOCONVERSION) {
             console.log(`[downloadMemberContentWithDates] CCSID 65535 detected for ${library}/${file}, using CAST to CCSID ${jobCcsid}`);
             srcdtaColumn = `translate(cast(srcdta as varchar(${columnLength}) CCSID ${jobCcsid}), ' ', x'00') as srcdta`;
-          } else if (requiresConversion) {
+          } else if (requiresConversion && !usesBidi) {
             srcdtaColumn = `translate(cast(srcdta as varchar(${columnLength}) ccsid ${targetCcsid}), ' ', x'00') as srcdta`;
           } else {
             srcdtaColumn = `translate(srcdta, ' ', x'00') as srcdta`;

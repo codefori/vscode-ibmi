@@ -187,7 +187,7 @@ export class SettingsUI {
           .addInput(`sourceFileCCSID`, `Source file CCSID`, `The CCSID of source files on your system. You should only change this setting from <code>*FILE</code> if you have a source file that is 65535 - otherwise use <code>*FILE</code>. Note that this config is used to fetch all members. If you have any source files using 65535, you have bigger problems.`, { default: config.sourceFileCCSID, minlength: 1, maxlength: 5 })
           .addHorizontalRule()
           .addHeading(`Intermediate CCSID conversion`, 3)
-          .addParagraph(`Use another character encoding between the member’s encoding and Unicode. This can help preserve bidirectional text ordering.`)
+          .addParagraph(`Use another character encoding between the member’s encoding and Unicode. When JDBC BiDi support is enabled for an operation, JDBC handles conversion directly instead, so its ordering options remain effective.`)
           .addCheckbox(`ccsidConversionReadEnabled`, `Use intermediate conversion when reading`, `Convert member text through the selected intermediate CCSID when opening it.`, config.ccsidConversionReadEnabled)
           .addCheckbox(`ccsidConversionSaveEnabled`, `Use intermediate conversion when saving`, `Convert editor text through the selected intermediate CCSID when saving it to the member.`, config.ccsidConversionSaveEnabled)
           .addSelect(`ccsidConvertFrom`, `Apply to members with CCSID`, sourceCcsidOptions)
@@ -195,6 +195,7 @@ export class SettingsUI {
           .addHorizontalRule()
           .addCheckbox(`enableSourceDates`, `Enable Source Dates`, `When enabled, source dates will be retained and updated when editing source members. Requires restart when changed.`, config.enableSourceDates)
           .addCheckbox(`sourceBidiEnabled`, `Enable JDBC BiDi support`, `Controls text ordering when JDBC converts between IBM i’s character encoding and the Unicode text used by VS Code. Applies to reading with Source Dates enabled; saving also requires Use Mapepire for Source Member Saves.`, config.sourceBidiEnabled)
+          .addParagraph(`Mixed-direction text may look different in VS Code and a 5250 emulator, especially around brackets, punctuation and signed numbers. Conversion can be ambiguous; the selected options also affect the result. Only Hebrew has been tested.`)
           .addSelect(`sourceBidiStringType`, `BiDi string type`, BIDI_STRING_TYPES.map(type => ({
             value: type.value,
             text: ``,
@@ -203,6 +204,7 @@ export class SettingsUI {
           })), `The string type used for JDBC BiDi conversion.`)
           .addCheckbox(`sourceBidiImplicitReordering`, `Implicit reordering`, `Use implicit reordering during JDBC BiDi conversion.`, config.sourceBidiImplicitReordering)
           .addCheckbox(`sourceBidiNumericOrdering`, `Numeric ordering`, `Use numeric ordering during JDBC BiDi conversion.`, config.sourceBidiNumericOrdering)
+          .addCheckbox(`sourceBidiWordBreak`, `Word break (experimental)`, `Keep whitespace in the base text direction during conversion. Uses a temporary Java helper in a dedicated SSH Mapepire process. May improve bracket grouping but change how signed numbers appear compared with VS Code. Check the result in your emulator.`, config.sourceBidiWordBreak)
           .addCheckbox(`useMapepireForSourceMemberSaves`, `Use Mapepire for Source Member Saves`, `When enabled, source member saves with source dates use a Mapepire SQL staging flow with alias-based SQL INSERT (instead of the legacy RUNSQLSTM temporary script flow).`, config.useMapepireForSourceMemberSaves)
           .addInput(`mapepireSaveBufferSize`, `Mapepire Save Buffer Size in rows`, `Number of rows staged in each Mapepire SQL save batch. Lower values may be more reliable on slower connections. (500 or more recommended).`, { default: String(config.mapepireSaveBufferSize ?? 500), inputType: "number", min: 1 })
           .addCheckbox(`sourceMemberSaveArchiveEnabled`, `Source Member Save: Enable Local Archive`, `When enabled, the previous source member content is archived locally before a source-date save writes to IBM i.`, config.sourceMemberSaveArchiveEnabled)
@@ -213,6 +215,7 @@ export class SettingsUI {
           .addHeading(`Archive restore: JDBC bidirectional conversion`, 3)
           .addParagraph(`Controls text ordering when restoring an archived member. These settings also apply when Source Dates is off.`)
           .addCheckbox(`archiveRestoreBidiEnabled`, `Enable JDBC BiDi support for archive restore`, `Use these conversion options when restoring an archived member to IBM i.`, config.archiveRestoreBidiEnabled)
+          .addParagraph(`Restored mixed-direction text may look different in VS Code and a 5250 emulator. Check brackets, punctuation and signed numbers after restoring. Only Hebrew has been tested.`)
           .addSelect(`archiveRestoreBidiStringType`, `BiDi string type`, BIDI_STRING_TYPES.map(type => ({
             value: type.value,
             text: ``,
@@ -221,7 +224,8 @@ export class SettingsUI {
           })), `The string type used when restoring an archived member.`)
           .addCheckbox(`archiveRestoreBidiImplicitReordering`, `Implicit reordering`, `Use implicit reordering when restoring an archived member.`, config.archiveRestoreBidiImplicitReordering)
           .addCheckbox(`archiveRestoreBidiNumericOrdering`, `Numeric ordering`, `Use numeric ordering when restoring an archived member.`, config.archiveRestoreBidiNumericOrdering)
-          .addParagraph(`Intermediate CCSID conversion during restore follows Use intermediate conversion when saving above.`)
+          .addCheckbox(`archiveRestoreBidiWordBreak`, `Word break (experimental)`, `Keep whitespace in the base text direction during conversion. Uses a temporary Java helper in a dedicated SSH Mapepire process. May improve bracket grouping but change how signed numbers appear compared with VS Code. Check the result in your emulator.`, config.archiveRestoreBidiWordBreak)
+          .addParagraph(`When JDBC BiDi support for archive restore is off, intermediate conversion follows Use intermediate conversion when saving above.`)
           .addHorizontalRule()
           .addSelect(`defaultDeploymentMethod`, `Default Deployment Method`, [
             {
@@ -274,10 +278,10 @@ export class SettingsUI {
           if (field.id === `sourceBidiEnabled`) {
             field.enabledBy = `enableSourceDates`;
           }
-          if ([`sourceBidiStringType`, `sourceBidiImplicitReordering`, `sourceBidiNumericOrdering`].includes(field.id)) {
+          if ([`sourceBidiStringType`, `sourceBidiImplicitReordering`, `sourceBidiNumericOrdering`, `sourceBidiWordBreak`].includes(field.id)) {
             field.enabledBy = `sourceBidiEnabled`;
           }
-          if ([`archiveRestoreBidiStringType`, `archiveRestoreBidiImplicitReordering`, `archiveRestoreBidiNumericOrdering`].includes(field.id)) {
+          if ([`archiveRestoreBidiStringType`, `archiveRestoreBidiImplicitReordering`, `archiveRestoreBidiNumericOrdering`, `archiveRestoreBidiWordBreak`].includes(field.id)) {
             field.enabledBy = `archiveRestoreBidiEnabled`;
           }
         }

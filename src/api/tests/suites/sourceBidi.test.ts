@@ -33,7 +33,7 @@ function setup(enabled = true) {
   const newJob = vi.fn(async () => job);
   const content = { overDBFile: vi.fn(async () => "OVRTEST"), deleteOVRDBFile: vi.fn(async () => {}) };
   const runSQL = vi.fn(async (sql: string, _options?: unknown, _job?: unknown): Promise<any[]> => {
-    if (/^(select CCSID, LENGTH|SELECT LENGTH)/.test(sql)) return [{ CCSID: 424, LENGTH: 120 }];
+    if (/^(select CCSID|SELECT LENGTH)/.test(sql)) return [{ CCSID: 424, LENGTH: 120 }];
     if (sql.startsWith("select case when")) return [{ SRCDAT: 261205, SRCSEQ: 1, SRCDTA: body }];
     if (sql.startsWith("Select count(*)")) return [{ C: 1 }];
     return [];
@@ -118,7 +118,7 @@ describe.each([false, true])("intermediate conversion for dated reads, JDBC BiDi
     });
     expect(await new ExtendedIBMiContent(handler).downloadMemberContentWithDates(uri)).toBe(body);
     const select = runSQL.mock.calls.find(([sql]) => sql.startsWith("select case when"))?.[0];
-    expect(select).toContain(cast
+    expect(select).toContain(cast && !bidi
       ? "translate(cast(srcdta as varchar(120) ccsid 62211), ' ', x'00') as srcdta"
       : "translate(srcdta, ' ', x'00') as srcdta");
     expect(handler.baseDates.get(uri.toString())).toEqual(["261205"]);
@@ -252,6 +252,7 @@ it("keeps backup restoration and cleanup in the BiDi job after a write fails", a
   runSQL.mockImplementation(async sql => {
     if (sql.includes("Substr(SRCDTA")) throw new Error("write failed");
     if (sql.startsWith("SELECT LENGTH")) return [{ LENGTH: 120 }];
+    if (sql.startsWith("select CCSID from")) return [{ CCSID: 424 }];
     if (sql.startsWith("Select count(*)")) return [{ C: 1 }];
     return [];
   });
@@ -259,4 +260,98 @@ it("keeps backup restoration and cleanup in the BiDi job after a write fails", a
   expect(runSQL.mock.calls.some(call => call[0].includes("From QTEMP.C4I_BACKUP"))).toBe(true);
   expect(runSQL.mock.calls.filter(call => !call[0].startsWith("SELECT LENGTH")).every(call => call[2] === job)).toBe(true);
   expect(job.close).toHaveBeenCalledOnce();
+});
+
+it("fails before staging if the JDBC parameter CCSID cannot be determined", async () => {
+  const { connection, runSQL, job } = setup();
+  runSQL.mockImplementation(async sql => sql.startsWith("SELECT LENGTH") ? [{ LENGTH: 120 }] : []);
+  await expect(restoreSourceMbrToHost({ connection, uri, body, sourceDates: ["261207"] }))
+    .rejects.toThrow("Cannot determine SRCDTA CCSID");
+  expect(runSQL.mock.calls.some(([sql]) => /^(CREATE|Delete|insert into)/i.test(sql))).toBe(false);
+  expect(job.close).toHaveBeenCalledOnce();
+});
+
+
+describe("experimental word break job", () => {
+  function setupWordBreak() {
+    const setupState = setup();
+    const events: string[] = [];
+    const putFile = vi.fn(async () => { events.push("upload"); });
+    Object.assign(setupState.connection, {
+      client: { putFile },
+      withTempDirectory: async (operation: (directory: string) => Promise<unknown>) => {
+        try { return await operation("/tmp/bidi-test"); }
+        finally { events.push("remove temp"); }
+      },
+    });
+    setupState.job.close.mockImplementation(async () => { events.push("close"); });
+    return { ...setupState, events, putFile };
+  }
+
+  it("uploads the helper, forces a private SSH process and closes it before temporary cleanup", async () => {
+    const { config, connection, newJob, job, events, putFile } = setupWordBreak();
+    config.sourceBidiWordBreak = true;
+    config.mapepireUseServer = true;
+    const result = await withSourceBidiSQL(connection, async session => {
+      events.push("read");
+      await session.runSQL("select source");
+      return "text";
+    });
+    expect(result).toBe("text");
+    expect(putFile).toHaveBeenCalledWith(expect.stringMatching(/bidi-word-break-agent\.jar$/), "/tmp/bidi-test/bidi-word-break-agent.jar");
+    expect(newJob).toHaveBeenCalledWith(connection, {
+      jdbc: getSourceBidiOptions(config), forceSshSingle: true,
+      jvmArgs: ["-javaagent:/tmp/bidi-test/bidi-word-break-agent.jar"],
+    });
+    expect(events).toEqual(["upload", "read", "close", "remove temp"]);
+    expect(job.close).toHaveBeenCalledOnce();
+  });
+
+  it("does not start a job after a failed upload", async () => {
+    const { config, connection, newJob, events, putFile } = setupWordBreak();
+    config.sourceBidiWordBreak = true;
+    putFile.mockRejectedValue(new Error("upload failed"));
+    await expect(withSourceBidiSQL(connection, async () => {})).rejects.toThrow("upload failed");
+    expect(newJob).not.toHaveBeenCalled();
+    expect(events).toEqual(["remove temp"]);
+  });
+
+  it("removes the helper if starting the JVM fails", async () => {
+    const { config, connection, newJob, events } = setupWordBreak();
+    config.sourceBidiWordBreak = true;
+    newJob.mockRejectedValue(new Error("agent startup failed"));
+    await expect(withSourceBidiSQL(connection, async () => {})).rejects.toThrow("agent startup failed");
+    expect(events).toEqual(["upload", "remove temp"]);
+  });
+
+  it("closes the job and removes the helper after an operation fails", async () => {
+    const { config, connection, events } = setupWordBreak();
+    config.sourceBidiWordBreak = true;
+    await expect(withSourceBidiSQL(connection, async () => { throw new Error("save failed"); })).rejects.toThrow("save failed");
+    expect(events).toEqual(["upload", "close", "remove temp"]);
+  });
+
+  it("uses independent archive restore choices, even with Source Dates off", async () => {
+    const { config, connection, newJob, putFile } = setupWordBreak();
+    config.enableSourceDates = false;
+    config.sourceBidiWordBreak = true;
+    config.archiveRestoreBidiWordBreak = false;
+    await withSourceBidiSQL(connection, async () => {}, "restore");
+    expect(putFile).not.toHaveBeenCalled();
+    expect(newJob).toHaveBeenLastCalledWith(connection, { jdbc: getSourceBidiOptions(config, "restore") });
+    config.archiveRestoreBidiWordBreak = true;
+    config.sourceBidiWordBreak = false;
+    await withSourceBidiSQL(connection, async () => {}, "restore");
+    expect(putFile).toHaveBeenCalledOnce();
+    expect(newJob).toHaveBeenLastCalledWith(connection, expect.objectContaining({ forceSshSingle: true }));
+  });
+
+  it("does not activate without the parent BiDi setting", async () => {
+    const { config, connection, newJob, putFile } = setupWordBreak();
+    config.sourceBidiEnabled = false;
+    config.sourceBidiWordBreak = true;
+    await withSourceBidiSQL(connection, async () => {});
+    expect(putFile).not.toHaveBeenCalled();
+    expect(newJob).not.toHaveBeenCalled();
+  });
 });

@@ -224,15 +224,15 @@
 							},
 							"ccsidConversionReadEnabled": {
 								"type": "boolean",
-								"description": "Use the selected intermediate CCSID when reading matching source members, with or without Source Dates. Defaults to the previous automatic conversion choice when unset."
+								"description": "Use the selected intermediate CCSID when reading matching source members unless JDBC BiDi handles that operation directly. Applies with or without Source Dates. Defaults to the previous automatic conversion choice when unset."
 							},
 							"ccsidConversionSaveEnabled": {
 								"type": "boolean",
-								"description": "Use the selected intermediate CCSID when saving matching source members, with or without Source Dates. Defaults to the previous automatic conversion choice when unset."
+								"description": "Use the selected intermediate CCSID when saving matching source members unless JDBC BiDi handles that operation directly. Applies with or without Source Dates. Defaults to the previous automatic conversion choice when unset."
 							},
 							"archiveRestoreBidiEnabled": {
 								"type": "boolean",
-								"description": "Enable separate JDBC BiDi conversion for archive restore, independently of Source Dates. Initially inherits the normal source setting."
+								"description": "Enable separate JDBC BiDi conversion for archive restore, independently of Source Dates. Initially inherits the normal source setting. Restored mixed-direction text may look different in VS Code and a 5250 emulator; check brackets, punctuation and signed numbers. Only Hebrew has been tested."
 							},
 							"archiveRestoreBidiStringType": {
 								"type": "string",
@@ -266,10 +266,14 @@
 								"type": "boolean",
 								"description": "Use numeric ordering during archive restore. Initially inherits the normal source setting."
 							},
+							"archiveRestoreBidiWordBreak": {
+								"type": "boolean",
+								"description": "Experimental: enable whitespace boundaries for archive restore BiDi conversion using a temporary Java helper in a dedicated SSH Mapepire process. May improve bracket grouping but change how signed numbers appear compared with VS Code. Check the result in your emulator. Initially inherits the source word break setting."
+							},
 							"sourceBidiEnabled": {
 								"type": "boolean",
 								"default": false,
-								"description": "Enable JDBC BiDi conversion for source reads with Source Dates enabled and Mapepire source member saves."
+								"description": "Enable JDBC BiDi conversion for source reads with Source Dates enabled and Mapepire source member saves. Mixed-direction text may look different in VS Code and a 5250 emulator; conversion can be ambiguous and the selected options affect the result. Only Hebrew has been tested."
 							},
 							"sourceBidiStringType": {
 								"type": "string",
@@ -305,6 +309,10 @@
 								"type": "boolean",
 								"default": true,
 								"description": "Use numeric ordering during JDBC BiDi conversion. Applies when JDBC BiDi support is enabled."
+							},
+							"sourceBidiWordBreak": {
+								"type": "boolean",
+								"description": "Experimental: make whitespace follow the base direction during JDBC BiDi conversion. May improve bracket grouping but change how signed numbers appear compared with VS Code. Check the result in your emulator. Uses a temporary Java helper in a dedicated SSH Mapepire process. Disabled by default."
 							},
 							"autoConvertIFSccsid": {
 								"type": "boolean",
@@ -3955,6 +3963,7 @@
 		"test": "vitest run",
 		"package": "npx @vscode/vsce package --allow-package-all-secrets",
 		"vscode:prepublish": "webpack --mode production",
+		"build:bidi-word-break": "node tools/build-bidi-word-break-agent.mjs",
 		"webpack": "webpack --mode development",
 		"webpack-dev": "webpack --mode development --watch",
 		"types": "npx -p typescript tsc ./src/extension.ts --declaration --allowJs --emitDeclarationOnly --outDir types --esModuleInterop -t es2022 --moduleResolution node --resolveJsonModule",
