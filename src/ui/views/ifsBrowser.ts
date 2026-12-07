@@ -1156,41 +1156,43 @@ Please type "{0}" to confirm deletion.`, dirName);
         }
 
         if (downloadLocationURI) {
-          const downloadLocation = downloadLocationURI.path;
-          await IBMi.GlobalStorage.setLastDownloadLocation(saveIntoDirectory ? downloadLocation : dirname(downloadLocation));
+          await IBMi.GlobalStorage.setLastDownloadLocation(saveIntoDirectory ? downloadLocationURI.path : dirname(downloadLocationURI.path));
           const increment = 100 / items.length;
           window.withProgress({ title: l10n.t(`Downloading`), location: vscode.ProgressLocation.Notification }, async (task) => {
             try {
-              for (const item of items) {
-                const targetPath = item.path;
-                task.report({ message: targetPath, increment });
-                if (saveIntoDirectory) {
-                  const target = path.join(Tools.fixWindowsPath(downloadLocation!), path.basename(targetPath));
-                  if (item.file.type === "directory") {
-                    let proceed = !existsSync(target);
-                    if (!proceed) {
-                      if (await vscode.window.showWarningMessage(l10n.t("{0} already exists.\nDo you want to replace it?", target), { modal: true }, l10n.t(`Yes`))) {
-                        rmdirSync(target, { recursive: true });
-                        proceed = true;
+              await VscodeTools.downloadTo(downloadLocationURI, saveIntoDirectory, async localURI => {
+                const downloadLocation = localURI.path;
+                for (const item of items) {
+                  const targetPath = item.path;
+                  task.report({ message: targetPath, increment });
+                  if (saveIntoDirectory) {
+                    const target = path.join(Tools.fixWindowsPath(downloadLocation), path.basename(targetPath));
+                    if (item.file.type === "directory") {
+                      let proceed = !existsSync(target);
+                      if (!proceed) {
+                        if (await vscode.window.showWarningMessage(l10n.t("{0} already exists.\nDo you want to replace it?", target), { modal: true }, l10n.t(`Yes`))) {
+                          rmdirSync(target, { recursive: true });
+                          proceed = true;
+                        }
+                      }
+
+                      if (proceed) {
+                        mkdirSync(target, { recursive: true });
+                        await ibmi.getContent().downloadDirectory(target, targetPath, { concurrency: 5 });
                       }
                     }
-
-                    if (proceed) {
-                      mkdirSync(target, { recursive: true });
-                      await ibmi.getContent().downloadDirectory(target, targetPath, { concurrency: 5 });
+                    else {
+                      if (!existsSync(target) || await vscode.window.showWarningMessage(l10n.t(`{0} already exists.
+Do you want to replace it?`, target), { modal: true }, l10n.t(`Yes`))) {
+                        await ibmi.getContent().downloadFile(target, targetPath);
+                      }
                     }
                   }
                   else {
-                    if (!existsSync(target) || await vscode.window.showWarningMessage(l10n.t(`{0} already exists.
-Do you want to replace it?`, target), { modal: true }, l10n.t(`Yes`))) {
-                      await ibmi.getContent().downloadFile(target, targetPath);
-                    }
+                    await ibmi.getContent().downloadFile(downloadLocation, targetPath);
                   }
                 }
-                else {
-                  await ibmi.getContent().downloadFile(downloadLocation!, targetPath);
-                }
-              }
+              });
               vscode.window.showInformationMessage(l10n.t(`Download complete`), l10n.t(`Open`))
                 .then(open => open ? vscode.commands.executeCommand('revealFileInOS', saveIntoDirectory ? vscode.Uri.joinPath(downloadLocationURI, path.basename(items[0].path)) : downloadLocationURI) : undefined);
             }
