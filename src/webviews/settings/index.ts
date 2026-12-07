@@ -29,6 +29,17 @@ const TERMINAL_TYPES = [
 
 const INVALID_TARGET_CCSIDS = ["65534", "65535"]; // invalid target CCSIDs for conversion
 
+const BIDI_STRING_TYPES = [
+  { value: `4`, label: `Visual LTR` },
+  { value: `5`, label: `Logical LTR` },
+  { value: `6`, label: `Logical RTL` },
+  { value: `7`, label: `Visual, contextual LTR` },
+  { value: `8`, label: `Visual RTL` },
+  { value: `9`, label: `Visual RTL with punctuation mirroring` },
+  { value: `10`, label: `Logical, contextual LTR` },
+  { value: `11`, label: `Logical, contextual RTL` },
+];
+
 const SQL_NAMING = [
   { value: "sql", text: "SQL" },
   { value: "system", text: "System" }
@@ -174,11 +185,24 @@ export class SettingsUI {
         sourceTab
           .addInput(`sourceFileCCSID`, `Source file CCSID`, `The CCSID of source files on your system. You should only change this setting from <code>*FILE</code> if you have a source file that is 65535 - otherwise use <code>*FILE</code>. Note that this config is used to fetch all members. If you have any source files using 65535, you have bigger problems.`, { default: config.sourceFileCCSID, minlength: 1, maxlength: 5 })
           .addHorizontalRule()
-          .addCheckbox(`ccsidConversionEnabled`, `Automatic Conversion for non UTF compatible CCSIDs`, `When enabled, members with selected source CCSID will be converted to target CCSID`, config.ccsidConversionEnabled)
-          .addSelect(`ccsidConvertFrom`, `Source CCSID`, sourceCcsidOptions)
-          .addSelect(`ccsidConvertTo`, `Target CCSID`, targetCcsidOptions)
+          .addHeading(`Intermediate CCSID conversion`, 3)
+          .addParagraph(`Use another character encoding between the member’s encoding and Unicode. This can help preserve bidirectional text ordering.`)
+          .addParagraph(`Preview: the separate read and save choices below are saved, but do not affect conversion yet.`)
+          .addCheckbox(`ccsidConversionReadEnabled`, `Use intermediate conversion when reading`, `Convert member text through the selected intermediate CCSID when opening it.`, config.ccsidConversionReadEnabled)
+          .addCheckbox(`ccsidConversionSaveEnabled`, `Use intermediate conversion when saving`, `Convert editor text through the selected intermediate CCSID when saving it to the member.`, config.ccsidConversionSaveEnabled)
+          .addSelect(`ccsidConvertFrom`, `Apply to members with CCSID`, sourceCcsidOptions)
+          .addSelect(`ccsidConvertTo`, `Intermediate CCSID`, targetCcsidOptions)
           .addHorizontalRule()
           .addCheckbox(`enableSourceDates`, `Enable Source Dates`, `When enabled, source dates will be retained and updated when editing source members. Requires restart when changed.`, config.enableSourceDates)
+          .addCheckbox(`sourceBidiEnabled`, `Enable JDBC BiDi support`, `Controls text ordering when JDBC converts between IBM i’s character encoding and the Unicode text used by VS Code. Applies to reading with Source Dates enabled; saving also requires Use Mapepire for Source Member Saves.`, config.sourceBidiEnabled)
+          .addSelect(`sourceBidiStringType`, `BiDi string type`, BIDI_STRING_TYPES.map(type => ({
+            value: type.value,
+            text: ``,
+            description: `Type ${type.value} - ${type.label}`,
+            selected: config.sourceBidiStringType === type.value,
+          })), `The string type used for JDBC BiDi conversion.`)
+          .addCheckbox(`sourceBidiImplicitReordering`, `Implicit reordering`, `Use implicit reordering during JDBC BiDi conversion.`, config.sourceBidiImplicitReordering)
+          .addCheckbox(`sourceBidiNumericOrdering`, `Numeric ordering`, `Use numeric ordering during JDBC BiDi conversion.`, config.sourceBidiNumericOrdering)
           .addCheckbox(`useMapepireForSourceMemberSaves`, `Use Mapepire for Source Member Saves`, `When enabled, source member saves with source dates use a Mapepire SQL staging flow with alias-based SQL INSERT (instead of the legacy RUNSQLSTM temporary script flow).`, config.useMapepireForSourceMemberSaves)
           .addInput(`mapepireSaveBufferSize`, `Mapepire Save Buffer Size in rows`, `Number of rows staged in each Mapepire SQL save batch. Lower values may be more reliable on slower connections. (500 or more recommended).`, { default: String(config.mapepireSaveBufferSize ?? 500), inputType: "number", min: 1 })
           .addCheckbox(`sourceMemberSaveArchiveEnabled`, `Source Member Save: Enable Local Archive`, `When enabled, the previous source member content is archived locally before a source-date save writes to IBM i.`, config.sourceMemberSaveArchiveEnabled)
@@ -232,6 +256,15 @@ export class SettingsUI {
           ], `Set your Default Deployment Method. This is used when deploying from the local workspace to the server.`)
           .addHorizontalRule()
           .addInput(`protectedPaths`, `Protected paths`, vscode.l10n.t(`A comma separated list of libraries and/or IFS directories whose members will always be opened in read-only mode. Wildcards (<code>*</code> for any characters, <code>?</code> for a single character) are only supported for IFS directories: libraries must be listed by their exact name. (Example: <code>QGPL, MYLIB, /home/QSECOFR, /home/app*, /QIBM</code>)`), { default: config.protectedPaths.join(`, `) });
+
+        for (const field of sourceTab.fields) {
+          if (field.id === `sourceBidiEnabled`) {
+            field.enabledBy = `enableSourceDates`;
+          }
+          if ([`sourceBidiStringType`, `sourceBidiImplicitReordering`, `sourceBidiNumericOrdering`].includes(field.id)) {
+            field.enabledBy = `sourceBidiEnabled`;
+          }
+        }
 
         setFieldsReadOnly(sourceTab);
 

@@ -10,6 +10,7 @@ import { ExtendedIBMiContent } from "./extendedContent";
 import { waitOnReconnect } from "./FSUtils";
 import { getAliasName, SourceDateHandler } from "./sourceDateHandler";
 import { consumeSourceMemberSaveAs, prepareNativeSaveAsSourceDates } from "./sourceMemberSave";
+import { MemberOperationStatus } from "./memberOperationStatus";
 
 export function getMemberUri(member: IBMiMember, options?: QsysFsOptions) {
     return getUriFromPath(`${member.asp ? `${member.asp}/` : ``}${member.library}/${member.file}/${member.name}.${member.extension}`, options);
@@ -49,6 +50,7 @@ export class QSysFS implements vscode.FileSystemProvider {
     private readonly savedAsMembers: Set<string> = new Set;
     private readonly sourceDateHandler: SourceDateHandler;
     private readonly extendedContent: ExtendedIBMiContent;
+    private readonly memberOperations: MemberOperationStatus;
     private extendedMemberSupport = false;
     private emitter = new vscode.EventEmitter<vscode.FileChangeEvent[]>();
     onDidChangeFile: vscode.Event<vscode.FileChangeEvent[]> = this.emitter.event;
@@ -56,6 +58,8 @@ export class QSysFS implements vscode.FileSystemProvider {
     constructor(context: vscode.ExtensionContext) {
         this.sourceDateHandler = new SourceDateHandler(context);
         this.extendedContent = new ExtendedIBMiContent(this.sourceDateHandler);
+        this.memberOperations = new MemberOperationStatus();
+        context.subscriptions.push(this.memberOperations);
 
         instance.subscribe(
             context,
@@ -192,7 +196,13 @@ export class QSysFS implements vscode.FileSystemProvider {
         return memberParts;
     }
 
-    async readFile(uri: vscode.Uri, retrying?: boolean): Promise<Uint8Array> {
+    readFile(uri: vscode.Uri, retrying?: boolean): Promise<Uint8Array> {
+        // A cancelled reconnect returns an empty buffer without having read a member.
+        if (!instance.getConnection()) return this.readMember(uri, retrying);
+        return this.memberOperations.run(`load`, uri, () => this.readMember(uri, retrying));
+    }
+
+    private async readMember(uri: vscode.Uri, retrying?: boolean): Promise<Uint8Array> {
         const connection = instance.getConnection();
         if (connection) {
             const contentApi = connection.getContent();
@@ -206,7 +216,7 @@ export class QSysFS implements vscode.FileSystemProvider {
                     await contentApi.downloadMemberContent(library, file, member);
             } catch (error) {
                 if (!retrying && await this.stat(uri)) { //Check if exists on an iASP and retry if so
-                    return this.readFile(uri, true);
+                    return this.readMember(uri, true);
                 }
                 throw error;
             }
@@ -229,7 +239,11 @@ export class QSysFS implements vscode.FileSystemProvider {
         }
     }
 
-    async writeFile(uri: vscode.Uri, content: Uint8Array, options: { readonly create: boolean; readonly overwrite: boolean; }) {
+    writeFile(uri: vscode.Uri, content: Uint8Array, options: { readonly create: boolean; readonly overwrite: boolean; }) {
+        return this.memberOperations.run(`save`, uri, () => this.writeMember(uri, content, options));
+    }
+
+    private async writeMember(uri: vscode.Uri, content: Uint8Array, options: { readonly create: boolean; readonly overwrite: boolean; }) {
         const connection = instance.getConnection();
         if (connection) {
             const readonly = connection.getConfig().readOnlyMode;

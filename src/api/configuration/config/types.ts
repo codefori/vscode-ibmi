@@ -4,6 +4,7 @@ import { Action, ConnectionData, DeploymentMethod } from "../../types";
 export type DefaultOpenMode = "browse" | "edit";
 export type ReconnectMode = "always" | "never" | "ask";
 export type FilterDetails = "tooltip" | "description" | "both";
+export type BidiStringType = "4" | "5" | "6" | "7" | "8" | "9" | "10" | "11";
 
 export interface ConnectionConfig extends ConnectionProfile {
   host: string;
@@ -23,8 +24,14 @@ export interface ConnectionConfig extends ConnectionProfile {
   sourceMemberSaveArchiveMaxFiles: number;
   sourceDateGutter: boolean;
   ccsidConversionEnabled: boolean;
+  ccsidConversionReadEnabled: boolean;
+  ccsidConversionSaveEnabled: boolean;
   ccsidConvertFrom: string;
   ccsidConvertTo: string;
+  sourceBidiEnabled: boolean;
+  sourceBidiStringType: BidiStringType;
+  sourceBidiImplicitReordering: boolean;
+  sourceBidiNumericOrdering: boolean;
   encodingFor5250: string;
   terminalFor5250: string;
   setDeviceNameFor5250: boolean;

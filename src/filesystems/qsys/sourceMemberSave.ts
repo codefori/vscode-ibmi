@@ -1,8 +1,10 @@
 import path from "path";
 import vscode from "vscode";
 import type IBMi from "../../api/IBMi";
+import { Tools } from "../../api/Tools";
 import type { SourceDateHandler } from "./sourceDateHandler";
 import { archiveSourceMemberSnapshot } from "./sourceMemberArchive";
+import { withSourceBidiSQL } from "./sourceBidi";
 
 const DEFAULT_SRCDTA_LENGTH = 100;
 const saveQueues = new Map<string, Promise<void>>();
@@ -185,109 +187,122 @@ async function readRecordLength(connection: IBMi, uri: vscode.Uri, alias: string
 
 async function saveRowsToHost(connection: IBMi, uri: vscode.Uri, rows: [number, number, string][], recordLength: number) {
     const { library, file, name } = connection.parserMemberPath(uri.path);
+    const config = connection.getConfig();
+    let sourceCcsid = 0;
+    if (config.ccsidConversionEnabled) {
+        const [columnInfo] = await connection.runSQL(
+            `select CCSID from QSYS2.SYSCOLUMNS where (TABLE_SCHEMA, TABLE_NAME, COLUMN_NAME) = ('${library}', '${file}', 'SRCDTA')`
+        ) as { CCSID: number }[];
+        sourceCcsid = Number(columnInfo?.CCSID) || 0;
+    }
+    const { requiresConversion, targetCcsid } = Tools.determineCcsidConversion(sourceCcsid, config);
+    const castCCSID = requiresConversion ? ` CCSID ${targetCcsid}` : ``;
+
     const targetAlias = buildTempObjectName(`C4I_MBR_ALIAS`, library, file, name);
     const stagingTable = buildTempObjectName(`C4I_SRCSAVE`, library, file, name);
     const backupTable = buildTempObjectName(`C4I_BACKUP`, library, file, name);
-    const startedAt = Date.now();
-    let completed = false;
-
-    try {
-        await connection.runSQL(`CREATE OR REPLACE ALIAS ${targetAlias} FOR ${library}.${file}(${name})`);
-
-        await connection.runSQL(
-            `CREATE OR REPLACE TABLE ${stagingTable} LIKE "${library}"."${file}" ON REPLACE DELETE ROWS;`
-        );
-
-        const configuredBatchSize = (() => {
-            const configValue = (connection as any).config?.mapepireSaveBufferSize ?? (connection as any).getConfig?.()?.mapepireSaveBufferSize ?? 500;
-            const parsed = Number(configValue);
-            return Number.isFinite(parsed) && parsed > 0 ? Math.trunc(parsed) : 500;
-        })();
-        const rowsPerBatch = configuredBatchSize;
-        for (let i = 0; i < rows.length; i += rowsPerBatch) {
-            const batch = rows.slice(i, i + rowsPerBatch);
-            const batchNumber = Math.floor(i / rowsPerBatch) + 1;
-            const batchStart = batch[0]?.[0] ?? 0;
-            const batchEnd = batch[batch.length - 1]?.[0] ?? batchStart;
-            connection.appendOutput(`[Source save] Mapepire SQL batch ${batchNumber} rows=${batchStart}-${batchEnd} (${batch.length}).\n`);
-
-            // Mapepire server treats a 2D bindings array as a JDBC batch: one inner array per row,
-            // executed via addBatch/executeLargeBatch. Explicit CASTs give the driver concrete SQL
-            // types for the markers, avoiding parameter-metadata derivation against DDS-described
-            // zoned-decimal columns (07006 NumberFormatException from JT400 on mapepire-server 2.3.6).
-            const bindings = batch.map(row => [row[0], row[1], row[2]]);
-            try {
-                await connection.runSQL(
-                    `insert into ${stagingTable} (SRCSEQ, SRCDAT, SRCDTA) values (cast(? as numeric(6, 2)), cast(? as numeric(6, 0)), cast(? as varchar(${recordLength})))`,
-                    { bindings }
-                );
-            } catch (batchInsertError: any) {
-                const firstDate = batch[0]?.[1] ?? 0;
-                const lastDate = batch[batch.length - 1]?.[1] ?? firstDate;
-                const sqlstate = typeof batchInsertError?.sqlstate === `string` && batchInsertError.sqlstate !== `0`
-                    ? batchInsertError.sqlstate
-                    : undefined;
-                const errorDetail = sqlstate
-                    ? `[${sqlstate}] ${batchInsertError.message}`
-                    : String(batchInsertError);
-                const preview = `(${formatSourceSequence(batchStart)}, ${firstDate}, ${JSON.stringify(String(batch[0]?.[2] ?? ``).slice(0, 40))})`;
-                connection.appendOutput(
-                    `[Source save] Mapepire SQL batch ${batchNumber} failed (SRCSEQ ${formatSourceSequence(batchStart)}-${formatSourceSequence(batchEnd)}, SRCDAT ${firstDate}-${lastDate}, first row ${preview}): ${errorDetail}\n`
-                );
-                throw batchInsertError;
-            }
-        }
-
-        await connection.runSQL([
-            `CREATE OR REPLACE TABLE ${backupTable} LIKE ${stagingTable} ON REPLACE DELETE ROWS`,
-            `Insert into ${backupTable} (SRCSEQ, SRCDAT, SRCDTA) Select SRCSEQ, case when locate('40', hex(SRCDAT)) > 0 then 0 else SRCDAT end, SRCDTA From ${targetAlias}`
-        ].join(`;\n`));
-
-        const [stagingCountRow] = await connection.runSQL(`Select count(*) as C from ${stagingTable}`);
-        const [backupCountRow] = await connection.runSQL(`Select count(*) as C from ${backupTable}`);
-        const expectedCount = Number(stagingCountRow?.C ?? 0);
-        const backupCount = Number(backupCountRow?.C ?? 0);
-
-        connection.appendOutput(`[Source save] Mapepire SQL staged rows=${expectedCount}, backup rows=${backupCount}.\n`);
+    await withSourceBidiSQL(connection, async ({ runSQL }) => {
+        const startedAt = Date.now();
+        let completed = false;
 
         try {
-            await connection.runSQL([
-                `Delete from ${targetAlias}`,
-                `Insert into ${targetAlias} (SRCSEQ, SRCDAT, SRCDTA) Select SRCSEQ, SRCDAT, Substr(SRCDTA, 1, ${recordLength}) From ${stagingTable} Order by SRCSEQ`
+            await runSQL(`CREATE OR REPLACE ALIAS ${targetAlias} FOR ${library}.${file}(${name})`);
+
+            await runSQL(
+                `CREATE OR REPLACE TABLE ${stagingTable} LIKE "${library}"."${file}" ON REPLACE DELETE ROWS;`
+            );
+
+            const configuredBatchSize = (() => {
+                const configValue = (connection as any).config?.mapepireSaveBufferSize ?? (connection as any).getConfig?.()?.mapepireSaveBufferSize ?? 500;
+                const parsed = Number(configValue);
+                return Number.isFinite(parsed) && parsed > 0 ? Math.trunc(parsed) : 500;
+            })();
+            const rowsPerBatch = configuredBatchSize;
+            for (let i = 0; i < rows.length; i += rowsPerBatch) {
+                const batch = rows.slice(i, i + rowsPerBatch);
+                const batchNumber = Math.floor(i / rowsPerBatch) + 1;
+                const batchStart = batch[0]?.[0] ?? 0;
+                const batchEnd = batch[batch.length - 1]?.[0] ?? batchStart;
+                connection.appendOutput(`[Source save] Mapepire SQL batch ${batchNumber} rows=${batchStart}-${batchEnd} (${batch.length}).\n`);
+
+                // Mapepire server treats a 2D bindings array as a JDBC batch: one inner array per row,
+                // executed via addBatch/executeLargeBatch. Explicit CASTs give the driver concrete SQL
+                // types for the markers, avoiding parameter-metadata derivation against DDS-described
+                // zoned-decimal columns (07006 NumberFormatException from JT400 on mapepire-server 2.3.6).
+                const bindings = batch.map(row => [row[0], row[1], row[2]]);
+                try {
+                    await runSQL(
+                        `insert into ${stagingTable} (SRCSEQ, SRCDAT, SRCDTA) values (cast(? as numeric(6, 2)), cast(? as numeric(6, 0)), cast(? as varchar(${recordLength})${castCCSID}))`,
+                        { bindings }
+                    );
+                } catch (batchInsertError: any) {
+                    const firstDate = batch[0]?.[1] ?? 0;
+                    const lastDate = batch[batch.length - 1]?.[1] ?? firstDate;
+                    const sqlstate = typeof batchInsertError?.sqlstate === `string` && batchInsertError.sqlstate !== `0`
+                        ? batchInsertError.sqlstate
+                        : undefined;
+                    const errorDetail = sqlstate
+                        ? `[${sqlstate}] ${batchInsertError.message}`
+                        : String(batchInsertError);
+                    const preview = `(${formatSourceSequence(batchStart)}, ${firstDate}, ${JSON.stringify(String(batch[0]?.[2] ?? ``).slice(0, 40))})`;
+                    connection.appendOutput(
+                        `[Source save] Mapepire SQL batch ${batchNumber} failed (SRCSEQ ${formatSourceSequence(batchStart)}-${formatSourceSequence(batchEnd)}, SRCDAT ${firstDate}-${lastDate}, first row ${preview}): ${errorDetail}\n`
+                    );
+                    throw batchInsertError;
+                }
+            }
+
+            await runSQL([
+                `CREATE OR REPLACE TABLE ${backupTable} LIKE ${stagingTable} ON REPLACE DELETE ROWS`,
+                `Insert into ${backupTable} (SRCSEQ, SRCDAT, SRCDTA) Select SRCSEQ, case when locate('40', hex(SRCDAT)) > 0 then 0 else SRCDAT end, SRCDTA From ${targetAlias}`
             ].join(`;\n`));
 
-            const [targetCountRow] = await connection.runSQL(`Select count(*) as C from ${targetAlias}`);
-            const targetCount = Number(targetCountRow?.C ?? 0);
+            const [stagingCountRow] = await runSQL(`Select count(*) as C from ${stagingTable}`);
+            const [backupCountRow] = await runSQL(`Select count(*) as C from ${backupTable}`);
+            const expectedCount = Number(stagingCountRow?.C ?? 0);
+            const backupCount = Number(backupCountRow?.C ?? 0);
 
-            if (targetCount !== expectedCount) {
-                await connection.runSQL([
+            connection.appendOutput(`[Source save] Mapepire SQL staged rows=${expectedCount}, backup rows=${backupCount}.\n`);
+
+            try {
+                await runSQL([
+                    `Delete from ${targetAlias}`,
+                    `Insert into ${targetAlias} (SRCSEQ, SRCDAT, SRCDTA) Select SRCSEQ, SRCDAT, Substr(SRCDTA, 1, ${recordLength}) From ${stagingTable} Order by SRCSEQ`
+                ].join(`;\n`));
+
+                const [targetCountRow] = await runSQL(`Select count(*) as C from ${targetAlias}`);
+                const targetCount = Number(targetCountRow?.C ?? 0);
+
+                if (targetCount !== expectedCount) {
+                    await runSQL([
+                        `Delete from ${targetAlias}`,
+                        `Insert into ${targetAlias} (SRCSEQ, SRCDAT, SRCDTA) Select SRCSEQ, SRCDAT, SRCDTA From ${backupTable} Order by SRCSEQ`
+                    ].join(`;\n`)).catch(() => { });
+
+                    throw new Error(`Post-save verification failed (expected ${expectedCount} rows, found ${targetCount}). Restored backup content.`);
+                }
+
+                connection.appendOutput(`[Source save] Mapepire SQL target rows=${targetCount}.\n`);
+                completed = true;
+            } catch (saveError) {
+                await runSQL([
                     `Delete from ${targetAlias}`,
                     `Insert into ${targetAlias} (SRCSEQ, SRCDAT, SRCDTA) Select SRCSEQ, SRCDAT, SRCDTA From ${backupTable} Order by SRCSEQ`
                 ].join(`;\n`)).catch(() => { });
 
-                throw new Error(`Post-save verification failed (expected ${expectedCount} rows, found ${targetCount}). Restored backup content.`);
+                connection.appendOutput(`[Source save] Mapepire SQL save failed; attempted backup restore.\n`);
+
+                throw saveError;
             }
+        } finally {
+            await runSQL(`Drop alias ${targetAlias}`).catch(() => { });
+            await runSQL(`Drop table ${backupTable}`).catch(() => { });
+            await runSQL(`Drop table ${stagingTable}`).catch(() => { });
 
-            connection.appendOutput(`[Source save] Mapepire SQL target rows=${targetCount}.\n`);
-            completed = true;
-        } catch (saveError) {
-            await connection.runSQL([
-                `Delete from ${targetAlias}`,
-                `Insert into ${targetAlias} (SRCSEQ, SRCDAT, SRCDTA) Select SRCSEQ, SRCDAT, SRCDTA From ${backupTable} Order by SRCSEQ`
-            ].join(`;\n`)).catch(() => { });
-
-            connection.appendOutput(`[Source save] Mapepire SQL save failed; attempted backup restore.\n`);
-
-            throw saveError;
+            const elapsedMs = Date.now() - startedAt;
+            connection.appendOutput(`[Source save] Mapepire SQL ${completed ? `completed` : `finished with errors`} in ${elapsedMs}ms.\n`);
         }
-    } finally {
-        await connection.runSQL(`Drop alias ${targetAlias}`).catch(() => { });
-        await connection.runSQL(`Drop table ${backupTable}`).catch(() => { });
-        await connection.runSQL(`Drop table ${stagingTable}`).catch(() => { });
-
-        const elapsedMs = Date.now() - startedAt;
-        connection.appendOutput(`[Source save] Mapepire SQL ${completed ? `completed` : `finished with errors`} in ${elapsedMs}ms.\n`);
-    }
+    });
 }
 
 function normalizeSourceDate(rawDate: string | undefined): number {

@@ -86,7 +86,7 @@ export class Mapepire implements IBMiComponent {
     closeJob = closeJob.bind(sqlJob);
     sqlJob.close = async () => {
       this.jobs.delete(sqlJob.getUniqueId());
-      closeJob();
+      await closeJob();
     }
 
     return sqlJob;

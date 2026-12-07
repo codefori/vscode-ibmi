@@ -30,6 +30,54 @@
           "default": "*FILE",
           "description": "The CCSID of source files on your system. You should only change this setting from `*FILE` if you have a source file that is 65535 - otherwise use `*FILE`. Note that this config is used to fetch all members. If you have any source files using 65535, you have bigger problems."
         },
+        "ccsidConversionReadEnabled": {
+          "type": "boolean",
+          "description": "Preview: saved preference for intermediate CCSID conversion when reading members. Not active yet; defaults to the existing automatic conversion choice."
+        },
+        "ccsidConversionSaveEnabled": {
+          "type": "boolean",
+          "description": "Preview: saved preference for intermediate CCSID conversion when saving members. Not active yet; defaults to the existing automatic conversion choice."
+        },
+        "sourceBidiEnabled": {
+          "type": "boolean",
+          "default": false,
+          "description": "Enable JDBC BiDi conversion for source reads with Source Dates enabled and Mapepire source member saves."
+        },
+        "sourceBidiStringType": {
+          "type": "string",
+          "default": "5",
+          "enum": [
+            "4",
+            "5",
+            "6",
+            "7",
+            "8",
+            "9",
+            "10",
+            "11"
+          ],
+          "enumDescriptions": [
+            "Visual LTR",
+            "Logical LTR",
+            "Logical RTL",
+            "Visual, contextual LTR",
+            "Visual RTL",
+            "Visual RTL with punctuation mirroring",
+            "Logical, contextual LTR",
+            "Logical, contextual RTL"
+          ],
+          "description": "JDBC BiDi string type. Applies when JDBC BiDi support is enabled."
+        },
+        "sourceBidiImplicitReordering": {
+          "type": "boolean",
+          "default": true,
+          "description": "Use implicit reordering during JDBC BiDi conversion. Applies when JDBC BiDi support is enabled."
+        },
+        "sourceBidiNumericOrdering": {
+          "type": "boolean",
+          "default": true,
+          "description": "Use numeric ordering during JDBC BiDi conversion. Applies when JDBC BiDi support is enabled."
+        },
         "autoConvertIFSccsid": {
           "type": "boolean",
           "default": false,
