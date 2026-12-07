@@ -15,13 +15,24 @@ export class MemberOperationStatus implements vscode.Disposable {
   private readonly active = new Map<symbol, MemberOperation>();
   private hideTimer?: ReturnType<typeof setTimeout>;
   private disposed = false;
+  private enabled = true;
 
   constructor() {
     this.item.name = vscode.l10n.t(`IBM i member operations`);
   }
 
+  setEnabled(enabled: boolean) {
+    if (this.disposed || this.enabled === enabled) return;
+    this.enabled = enabled;
+    if (!enabled) {
+      this.clearTimer();
+      this.active.clear();
+      this.item.hide();
+    }
+  }
+
   async run<T>(action: MemberAction, uri: vscode.Uri, operation: () => Promise<T>): Promise<T> {
-    if (this.disposed) return operation();
+    if (this.disposed || !this.enabled) return operation();
 
     const token = Symbol();
     this.clearTimer();

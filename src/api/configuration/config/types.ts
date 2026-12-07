@@ -32,11 +32,16 @@ export interface ConnectionConfig extends ConnectionProfile {
   sourceBidiStringType: BidiStringType;
   sourceBidiImplicitReordering: boolean;
   sourceBidiNumericOrdering: boolean;
+  archiveRestoreBidiEnabled: boolean;
+  archiveRestoreBidiStringType: BidiStringType;
+  archiveRestoreBidiImplicitReordering: boolean;
+  archiveRestoreBidiNumericOrdering: boolean;
   encodingFor5250: string;
   terminalFor5250: string;
   setDeviceNameFor5250: boolean;
   connectringStringFor5250: string;
   autoSaveBeforeAction: boolean;
+  showMemberOperationStatus: boolean;
   showDescInLibList: boolean;
   debugPort: string;
   debugSepPort: string;

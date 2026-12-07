@@ -82,6 +82,7 @@ interface ConnectionConfigFiles {
  */
 export const CLIENT_ONLY_SETTINGS = new Set([
   `statusBarColor`,
+  `showMemberOperationStatus`,
   `showDescInLibList`,
   `showHiddenFiles`,
   `autoSortIFSShortcuts`,

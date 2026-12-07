@@ -25,6 +25,11 @@
           "default": true,
           "description": "Automatically delete temporary objects from the temporary library on startup."
         },
+        "showMemberOperationStatus": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show loading, saving, completion, and errors for source members in the status bar."
+        },
         "sourceFileCCSID": {
           "type": "string",
           "default": "*FILE",
@@ -32,11 +37,47 @@
         },
         "ccsidConversionReadEnabled": {
           "type": "boolean",
-          "description": "Preview: saved preference for intermediate CCSID conversion when reading members. Not active yet; defaults to the existing automatic conversion choice."
+          "description": "Use the selected intermediate CCSID when reading matching source members, with or without Source Dates. Defaults to the previous automatic conversion choice when unset."
         },
         "ccsidConversionSaveEnabled": {
           "type": "boolean",
-          "description": "Preview: saved preference for intermediate CCSID conversion when saving members. Not active yet; defaults to the existing automatic conversion choice."
+          "description": "Use the selected intermediate CCSID when saving matching source members, with or without Source Dates. Defaults to the previous automatic conversion choice when unset."
+        },
+        "archiveRestoreBidiEnabled": {
+          "type": "boolean",
+          "description": "Enable separate JDBC BiDi conversion for archive restore, independently of Source Dates. Initially inherits the normal source setting."
+        },
+        "archiveRestoreBidiStringType": {
+          "type": "string",
+          "enum": [
+            "4",
+            "5",
+            "6",
+            "7",
+            "8",
+            "9",
+            "10",
+            "11"
+          ],
+          "enumDescriptions": [
+            "Visual LTR",
+            "Logical LTR",
+            "Logical RTL",
+            "Visual, contextual LTR",
+            "Visual RTL",
+            "Visual RTL with punctuation mirroring",
+            "Logical, contextual LTR",
+            "Logical, contextual RTL"
+          ],
+          "description": "JDBC BiDi string type used only for archive restore. Initially inherits the normal source setting."
+        },
+        "archiveRestoreBidiImplicitReordering": {
+          "type": "boolean",
+          "description": "Use implicit reordering during archive restore. Initially inherits the normal source setting."
+        },
+        "archiveRestoreBidiNumericOrdering": {
+          "type": "boolean",
+          "description": "Use numeric ordering during archive restore. Initially inherits the normal source setting."
         },
         "sourceBidiEnabled": {
           "type": "boolean",

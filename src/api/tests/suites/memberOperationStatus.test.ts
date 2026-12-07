@@ -18,7 +18,11 @@ vi.mock("vscode", () => {
 vi.mock("../../IBMi", () => ({ default: {} }));
 vi.mock("../../components/objAttr", () => ({ ObjAttr: {} }));
 vi.mock("../../../config/Configuration", () => ({ onCodeForIBMiConfigurationChange: () => ({ dispose() {} }) }));
-vi.mock("../../../instantiate", () => ({ instance: { getConnection: () => api.connection, subscribe: vi.fn() } }));
+vi.mock("../../../instantiate", () => ({ instance: {
+  getConnection: () => api.connection,
+  getStorage: () => ({ hasMessageBeenShown: () => true }),
+  subscribe: vi.fn(),
+} }));
 vi.mock("../../../filesystems/qsys/FSUtils", () => ({ waitOnReconnect: api.reconnect }));
 vi.mock("../../../filesystems/qsys/sourceDateHandler", () => ({
   SourceDateHandler: class { setEnabled = vi.fn(); },
@@ -76,6 +80,35 @@ afterEach(() => {
 });
 
 describe("member operation status", () => {
+  it("runs operations and propagates errors while disabled without showing status", async () => {
+    const indicator = status();
+    indicator.setEnabled(false);
+    const operation = vi.fn(async () => "result");
+    expect(await indicator.run("load", uri, operation)).toBe("result");
+    expect(operation).toHaveBeenCalledOnce();
+    await expect(indicator.run("save", uri, async () => { throw new Error("write failed"); })).rejects.toThrow("write failed");
+    expect(api.item.show).not.toHaveBeenCalled();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("hides pending status when disabled and ignores its late completion after re-enabling", async () => {
+    const indicator = status();
+    const write = deferred<void>();
+    const pending = indicator.run("save", uri, () => write.promise);
+    indicator.setEnabled(false);
+    expect(api.item.hide).toHaveBeenCalledOnce();
+    indicator.setEnabled(true);
+    await indicator.run("load", uri, async () => "text");
+    expect(api.item.text).toContain("Loaded TEST.TXT");
+    const shows = api.item.show.mock.calls.length;
+    write.resolve();
+    await pending;
+    expect(api.item.show).toHaveBeenCalledTimes(shows);
+    expect(api.item.text).toContain("Loaded TEST.TXT");
+    indicator.setEnabled(false);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
   it("shows saving until the write resolves, then briefly shows completion", async () => {
     const indicator = status();
     const write = deferred<void>();
@@ -142,6 +175,22 @@ describe("member operation status", () => {
 });
 
 describe("filesystem progress boundaries", () => {
+  it("uses the current preference for reads and writes without restarting the provider", async () => {
+    const fs = provider();
+    const config = { ...api.connection.getConfig(), showMemberOperationStatus: false };
+    api.connection.getConfig = () => config;
+    expect(Buffer.from(await fs.readFile(uri)).toString("utf8")).toBe("hello שלום");
+    await fs.writeFile(uri, Buffer.from("text"), { create: false, overwrite: true });
+    expect(api.download).toHaveBeenCalledOnce();
+    expect(api.upload).toHaveBeenCalledOnce();
+    expect(api.item.show).not.toHaveBeenCalled();
+    config.showMemberOperationStatus = true;
+    await fs.readFile(uri);
+    expect(api.item.text).toContain("Loaded TEST.TXT");
+    await fs.writeFile(uri, Buffer.from("text"), { create: false, overwrite: true });
+    expect(api.item.text).toContain("Saved TEST.TXT");
+  });
+
   it("does not report loaded until member contents arrive", async () => {
     const fs = provider();
     const read = deferred<string>();

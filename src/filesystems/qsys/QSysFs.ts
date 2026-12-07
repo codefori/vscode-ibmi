@@ -76,6 +76,7 @@ export class QSysFS implements vscode.FileSystemProvider {
             });
 
         context.subscriptions.push(onCodeForIBMiConfigurationChange("connectionSettings", () => {
+            this.updateMemberOperationStatus();
             if (this.extendedMemberSupport !== instance.getConnection()?.getConfig().enableSourceDates) {
                 instance.getStorage()?.unmarkMessageAsShown(SOURCE_DATES_RESET_WARNING);
                 this.updateMemberSupport();
@@ -93,6 +94,7 @@ export class QSysFS implements vscode.FileSystemProvider {
     }
 
     private updateMemberSupport() {
+        this.updateMemberOperationStatus();
         this.extendedMemberSupport = false
         const connection = instance.getConnection();
         const config = connection?.getConfig();
@@ -106,6 +108,11 @@ export class QSysFS implements vscode.FileSystemProvider {
         }
 
         this.sourceDateHandler.setEnabled(this.extendedMemberSupport);
+    }
+
+    private updateMemberOperationStatus() {
+        const connection = instance.getConnection();
+        this.memberOperations.setEnabled(!!connection && connection.getConfig().showMemberOperationStatus !== false);
     }
 
     async stat(uri: vscode.Uri): Promise<vscode.FileStat> {
@@ -197,6 +204,7 @@ export class QSysFS implements vscode.FileSystemProvider {
     }
 
     readFile(uri: vscode.Uri, retrying?: boolean): Promise<Uint8Array> {
+        this.updateMemberOperationStatus();
         // A cancelled reconnect returns an empty buffer without having read a member.
         if (!instance.getConnection()) return this.readMember(uri, retrying);
         return this.memberOperations.run(`load`, uri, () => this.readMember(uri, retrying));
@@ -240,6 +248,7 @@ export class QSysFS implements vscode.FileSystemProvider {
     }
 
     writeFile(uri: vscode.Uri, content: Uint8Array, options: { readonly create: boolean; readonly overwrite: boolean; }) {
+        this.updateMemberOperationStatus();
         return this.memberOperations.run(`save`, uri, () => this.writeMember(uri, content, options));
     }
 

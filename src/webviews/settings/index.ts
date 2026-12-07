@@ -157,6 +157,7 @@ export class SettingsUI {
           .addCheckbox(`autoConvertIFSccsid`, `Support EBCDIC streamfiles`, `Enable converting EBCDIC to UTF-8 when opening streamfiles. When disabled, assumes all streamfiles are in UTF8. When enabled, will open streamfiles regardless of encoding. May slow down open and save operations.<br><br>You can find supported CCSIDs with <code>/usr/bin/iconv -l</code>`, config.autoConvertIFSccsid)
           .addHorizontalRule()
           .addCheckbox(`autoSaveBeforeAction`, `Auto Save for Actions`, `When current editor has unsaved changes, automatically save it before running an action.`, config.autoSaveBeforeAction)
+          .addCheckbox(`showMemberOperationStatus`, `Show member load/save status`, `Show loading, saving, completion, and errors for source members in the status bar.`, config.showMemberOperationStatus)
           .addInput(`hideCompileErrors`, `Errors to ignore`, `A comma delimited list of errors to be hidden from the result of an Action in the EVFEVENT file. Useful for codes like <code>RNF5409</code>.`, { default: config.hideCompileErrors.join(`, `) })
           .addHorizontalRule()
           .addInput(`statusBarColor`, vscode.l10n.t(`Status bar color`), vscode.l10n.t(`The color of this system's name in the status bar. Useful to tell your systems apart at a glance. Pick black to keep the color of the current theme.<br/>Each profile can carry its own color: when a profile is active, this is the color of that profile.`), { default: config.statusBarColor || `#000000`, inputType: "color" })
@@ -187,7 +188,6 @@ export class SettingsUI {
           .addHorizontalRule()
           .addHeading(`Intermediate CCSID conversion`, 3)
           .addParagraph(`Use another character encoding between the member’s encoding and Unicode. This can help preserve bidirectional text ordering.`)
-          .addParagraph(`Preview: the separate read and save choices below are saved, but do not affect conversion yet.`)
           .addCheckbox(`ccsidConversionReadEnabled`, `Use intermediate conversion when reading`, `Convert member text through the selected intermediate CCSID when opening it.`, config.ccsidConversionReadEnabled)
           .addCheckbox(`ccsidConversionSaveEnabled`, `Use intermediate conversion when saving`, `Convert editor text through the selected intermediate CCSID when saving it to the member.`, config.ccsidConversionSaveEnabled)
           .addSelect(`ccsidConvertFrom`, `Apply to members with CCSID`, sourceCcsidOptions)
@@ -209,6 +209,19 @@ export class SettingsUI {
           .addInput(`sourceMemberSaveArchivePath`, `Source Member Save: Local Archive Path`, `Directory for local archive snapshots. Supports <code>~/</code> and relative paths (resolved from the first workspace folder).`, { default: config.sourceMemberSaveArchivePath, minlength: 1 })
           .addInput(`sourceMemberSaveArchiveMaxFiles`, `Source Member Save: Max Snapshots per Member`, `Retention limit for local archive snapshots kept per source member (default 25).`, { default: String(config.sourceMemberSaveArchiveMaxFiles), inputType: "number", min: 1 })
           .addCheckbox(`sourceDateGutter`, `Source Dates in Gutter`, `When enabled, source dates will be displayed in the gutter. This also enables date search and sequence view.`, config.sourceDateGutter)
+          .addHorizontalRule()
+          .addHeading(`Archive restore: JDBC bidirectional conversion`, 3)
+          .addParagraph(`Controls text ordering when restoring an archived member. These settings also apply when Source Dates is off.`)
+          .addCheckbox(`archiveRestoreBidiEnabled`, `Enable JDBC BiDi support for archive restore`, `Use these conversion options when restoring an archived member to IBM i.`, config.archiveRestoreBidiEnabled)
+          .addSelect(`archiveRestoreBidiStringType`, `BiDi string type`, BIDI_STRING_TYPES.map(type => ({
+            value: type.value,
+            text: ``,
+            description: `Type ${type.value} - ${type.label}`,
+            selected: config.archiveRestoreBidiStringType === type.value,
+          })), `The string type used when restoring an archived member.`)
+          .addCheckbox(`archiveRestoreBidiImplicitReordering`, `Implicit reordering`, `Use implicit reordering when restoring an archived member.`, config.archiveRestoreBidiImplicitReordering)
+          .addCheckbox(`archiveRestoreBidiNumericOrdering`, `Numeric ordering`, `Use numeric ordering when restoring an archived member.`, config.archiveRestoreBidiNumericOrdering)
+          .addParagraph(`Intermediate CCSID conversion during restore follows Use intermediate conversion when saving above.`)
           .addHorizontalRule()
           .addSelect(`defaultDeploymentMethod`, `Default Deployment Method`, [
             {
@@ -263,6 +276,9 @@ export class SettingsUI {
           }
           if ([`sourceBidiStringType`, `sourceBidiImplicitReordering`, `sourceBidiNumericOrdering`].includes(field.id)) {
             field.enabledBy = `sourceBidiEnabled`;
+          }
+          if ([`archiveRestoreBidiStringType`, `archiveRestoreBidiImplicitReordering`, `archiveRestoreBidiNumericOrdering`].includes(field.id)) {
+            field.enabledBy = `archiveRestoreBidiEnabled`;
           }
         }
 

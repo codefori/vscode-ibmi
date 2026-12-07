@@ -29,7 +29,9 @@ describe.each(["save", "restore"])("source member %s conversion", (operation) =>
         const connection = {
             currentConnectionName: "conversion-test",
             getConfig: () => ({
-                ccsidConversionEnabled: enabled,
+                ccsidConversionEnabled: !enabled,
+                ccsidConversionReadEnabled: !enabled,
+                ccsidConversionSaveEnabled: enabled,
                 ccsidConvertFrom: "424",
                 ccsidConvertTo: target,
                 sourceMemberSaveArchiveEnabled: false,

@@ -17,10 +17,15 @@ const uri = { path: "/LIB/SRC/TEST.RPGLE", toString: () => "member:/LIB/SRC/TEST
 const body = "שלום 123; العربية 456";
 function setup(enabled = true) {
   const config = {
+    enableSourceDates: true,
     sourceBidiEnabled: enabled,
     sourceBidiStringType: "5",
     sourceBidiImplicitReordering: true,
     sourceBidiNumericOrdering: false,
+    archiveRestoreBidiEnabled: enabled,
+    archiveRestoreBidiStringType: "5",
+    archiveRestoreBidiImplicitReordering: true,
+    archiveRestoreBidiNumericOrdering: false,
     ccsidConversionEnabled: false,
     sourceMemberSaveArchiveEnabled: false,
   } as ConnectionConfig;
@@ -54,6 +59,85 @@ function setup(enabled = true) {
 }
 
 beforeEach(() => { state.connection = undefined; });
+
+describe("separate source and archive restore JDBC options", () => {
+  for (const dates of [false, true]) for (const source of [false, true]) for (const restore of [false, true]) {
+    it(`keeps dates=${dates}, source=${source}, restore=${restore} independent`, async () => {
+      const { config, connection, runSQL, newJob, job } = setup();
+      Object.assign(config, {
+        enableSourceDates: dates, sourceBidiEnabled: source,
+        archiveRestoreBidiEnabled: restore, archiveRestoreBidiStringType: "11",
+        archiveRestoreBidiImplicitReordering: false, archiveRestoreBidiNumericOrdering: true,
+      });
+      await withSourceBidiSQL(connection, session => session.runSQL("select source"));
+      expect(runSQL.mock.calls[0][2]).toBe(dates && source ? job : undefined);
+      expect(newJob).toHaveBeenCalledTimes(dates && source ? 1 : 0);
+      runSQL.mockClear(); newJob.mockClear(); job.close.mockClear();
+      await restoreSourceMbrToHost({ connection, uri, body, sourceDates: ["261205"] });
+      const insert = runSQL.mock.calls.find(([sql]) => sql.startsWith("insert into"));
+      expect(insert?.[2]).toBe(restore ? job : undefined);
+      expect(insert?.[1]).toEqual({ bindings: [[1, 261205, body]] });
+      expect(newJob).toHaveBeenCalledTimes(restore ? 1 : 0);
+      expect(job.close).toHaveBeenCalledTimes(restore ? 1 : 0);
+      if (restore) expect(newJob).toHaveBeenCalledWith(connection, { jdbc: {
+        "bidi string type": "11", "bidi implicit reordering": false, "bidi numeric ordering": true,
+      } });
+    });
+  }
+
+  it.each(["4", "5", "6", "7", "8", "9", "10", "11"] as BidiStringType[])("maps restore string type %s independently", type => {
+    const { config } = setup(false);
+    config.enableSourceDates = false;
+    config.archiveRestoreBidiEnabled = true;
+    config.archiveRestoreBidiStringType = type;
+    for (const implicit of [false, true]) for (const numeric of [false, true]) {
+      config.archiveRestoreBidiImplicitReordering = implicit;
+      config.archiveRestoreBidiNumericOrdering = numeric;
+      expect(getSourceBidiOptions(config, "restore")).toEqual({
+        "bidi string type": type, "bidi implicit reordering": implicit, "bidi numeric ordering": numeric,
+      });
+      expect(getSourceBidiOptions(config)).toBeUndefined();
+    }
+  });
+});
+
+describe.each([false, true])("intermediate conversion for dated reads, JDBC BiDi=%s", bidi => {
+  it.each([
+    { read: true, save: false, source: "424", target: "62211", cast: true },
+    { read: false, save: true, source: "424", target: "62211", cast: false },
+    { read: true, save: true, source: "273", target: "62211", cast: false },
+    { read: true, save: false, source: "424", target: "", cast: false },
+  ])("uses only the read choice and matching CCSIDs: %o", async ({ read, save, source, target, cast }) => {
+    const { config, handler, runSQL } = setup(bidi);
+    Object.assign(config, {
+      ccsidConversionEnabled: !read,
+      ccsidConversionReadEnabled: read,
+      ccsidConversionSaveEnabled: save,
+      ccsidConvertFrom: source,
+      ccsidConvertTo: target,
+    });
+    expect(await new ExtendedIBMiContent(handler).downloadMemberContentWithDates(uri)).toBe(body);
+    const select = runSQL.mock.calls.find(([sql]) => sql.startsWith("select case when"))?.[0];
+    expect(select).toContain(cast
+      ? "translate(cast(srcdta as varchar(120) ccsid 62211), ' ', x'00') as srcdta"
+      : "translate(srcdta, ' ', x'00') as srcdta");
+    expect(handler.baseDates.get(uri.toString())).toEqual(["261205"]);
+    expect(handler.baseSequences.get(uri.toString())).toEqual([1]);
+  });
+
+  it("preserves the existing CCSID 65535 fallback", async () => {
+    const { config, handler, runSQL } = setup(bidi);
+    Object.assign(config, { ccsidConversionReadEnabled: true, ccsidConvertFrom: "424", ccsidConvertTo: "62211" });
+    runSQL.mockImplementation(async sql => {
+      if (sql.startsWith("select CCSID, LENGTH")) return [{ CCSID: 65535, LENGTH: 120 }];
+      if (sql.startsWith("select case when")) return [{ SRCDAT: 261205, SRCSEQ: 1, SRCDTA: body }];
+      return [];
+    });
+    await new ExtendedIBMiContent(handler).downloadMemberContentWithDates(uri);
+    expect(runSQL.mock.calls.find(([sql]) => sql.startsWith("select case when"))?.[0])
+      .toContain("cast(srcdta as varchar(120) CCSID 273)");
+  });
+});
 
 describe("JDBC BiDi option mapping", () => {
   it("supplies no overrides when disabled", () => {

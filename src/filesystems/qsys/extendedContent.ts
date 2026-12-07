@@ -55,6 +55,7 @@ export class ExtendedIBMiContent {
           // getCcsid() returns the job's DEFAULT_CCSID (from ACTIVE_JOB_INFO at connect time),
           // which IBM i guarantees is never 65535 even when the job CCSID is *HEX.
           const jobCcsid = connection.getCcsid();
+          const { requiresConversion, targetCcsid } = Tools.determineCcsidConversion(columnCcsid, connection.getConfig(), "read");
 
           // Build the SELECT statement with conditional CAST for CCSID 65535
           // TRANSLATE maps x'00' to blank: legacy members can contain NUL bytes (e.g. old
@@ -64,6 +65,8 @@ export class ExtendedIBMiContent {
           if (columnCcsid === IBMi.CCSID_NOCONVERSION) {
             console.log(`[downloadMemberContentWithDates] CCSID 65535 detected for ${library}/${file}, using CAST to CCSID ${jobCcsid}`);
             srcdtaColumn = `translate(cast(srcdta as varchar(${columnLength}) CCSID ${jobCcsid}), ' ', x'00') as srcdta`;
+          } else if (requiresConversion) {
+            srcdtaColumn = `translate(cast(srcdta as varchar(${columnLength}) ccsid ${targetCcsid}), ' ', x'00') as srcdta`;
           } else {
             srcdtaColumn = `translate(srcdta, ' ', x'00') as srcdta`;
           }
@@ -219,7 +222,7 @@ export class ExtendedIBMiContent {
           const asp = await connection.getLibraryIAsp(library);
           const memberPath = { library, name: file, member: name, asp };
           const sourceCcsid = await connection.getFileCcsid(memberPath);
-          const { requiresConversion, targetCcsid } = Tools.determineCcsidConversion(sourceCcsid, config);
+          const { requiresConversion, targetCcsid } = Tools.determineCcsidConversion(sourceCcsid, config, "save");
 
           let insertResult: undefined | CLCommandResult;
           if (requiresConversion) {

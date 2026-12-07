@@ -4,10 +4,21 @@ import type { ConnectionConfig } from "../../api/configuration/config/types";
 import type { Mapepire } from "../../api/components/mapepire";
 
 type SourceBidiConfig = Pick<ConnectionConfig,
-  "sourceBidiEnabled" | "sourceBidiStringType" | "sourceBidiImplicitReordering" | "sourceBidiNumericOrdering">;
+  "enableSourceDates" | "sourceBidiEnabled" | "sourceBidiStringType" | "sourceBidiImplicitReordering" | "sourceBidiNumericOrdering" |
+  "archiveRestoreBidiEnabled" | "archiveRestoreBidiStringType" | "archiveRestoreBidiImplicitReordering" | "archiveRestoreBidiNumericOrdering">;
 
-export function getSourceBidiOptions(config: SourceBidiConfig): JDBCOptions | undefined {
-  if (!config.sourceBidiEnabled) return undefined;
+export type SourceBidiPurpose = "source" | "restore";
+
+export function getSourceBidiOptions(config: SourceBidiConfig, purpose: SourceBidiPurpose = "source"): JDBCOptions | undefined {
+  if (purpose === "restore") {
+    if (!(config.archiveRestoreBidiEnabled ?? config.sourceBidiEnabled)) return undefined;
+    return {
+      "bidi string type": config.archiveRestoreBidiStringType ?? config.sourceBidiStringType,
+      "bidi implicit reordering": config.archiveRestoreBidiImplicitReordering ?? config.sourceBidiImplicitReordering,
+      "bidi numeric ordering": config.archiveRestoreBidiNumericOrdering ?? config.sourceBidiNumericOrdering,
+    };
+  }
+  if (!config.enableSourceDates || !config.sourceBidiEnabled) return undefined;
 
   return {
     "bidi string type": config.sourceBidiStringType,
@@ -22,8 +33,8 @@ interface SourceSQLSession {
 }
 
 /** Keep all statements, including QTEMP objects, in one source operation's job. */
-export async function withSourceBidiSQL<T>(connection: IBMi, operation: (session: SourceSQLSession) => Promise<T>): Promise<T> {
-  const jdbc = getSourceBidiOptions(connection.getConfig());
+export async function withSourceBidiSQL<T>(connection: IBMi, operation: (session: SourceSQLSession) => Promise<T>, purpose: SourceBidiPurpose = "source"): Promise<T> {
+  const jdbc = getSourceBidiOptions(connection.getConfig(), purpose);
   if (!jdbc) {
     return operation({ runSQL: connection.runSQL.bind(connection), usesBidi: false });
   }

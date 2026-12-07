@@ -38,7 +38,8 @@ async function convertToUTF8WithCCSID(
 
   try {
     // Upload and download WITH CCSID conversion enabled
-    config.ccsidConversionEnabled = true;
+    config.ccsidConversionReadEnabled = true;
+    config.ccsidConversionSaveEnabled = true;
     config.ccsidConvertFrom = sourceCcsid || originalCcsid;
     config.ccsidConvertTo = bidiCcsid;
 
@@ -79,14 +80,16 @@ async function uploadWithoutBidiDownloadWithBidi(
 
   try {
     // Upload WITHOUT CCSID conversion (so content uploads correctly)
-    config.ccsidConversionEnabled = false;
+    config.ccsidConversionReadEnabled = false;
+    config.ccsidConversionSaveEnabled = false;
     const uploadResult = await content.uploadMemberContent(tempLib, tempSPF, tempMbr, text);
     expect(uploadResult).toBeTruthy();
 
     // Download WITH CCSID conversion enabled
     // If sourceCcsid is provided, use it as the "from" CCSID (what we're looking for)
     // Otherwise, use originalCcsid (the file's actual CCSID)
-    config.ccsidConversionEnabled = true;
+    config.ccsidConversionReadEnabled = true;
+    config.ccsidConversionSaveEnabled = true;
     config.ccsidConvertFrom = sourceCcsid || originalCcsid;
     config.ccsidConvertTo = bidiCcsid;
     const memberContent = await content.downloadMemberContent(tempLib, tempSPF, tempMbr);
@@ -96,7 +99,8 @@ async function uploadWithoutBidiDownloadWithBidi(
     // Cleanup
     await connection.runCommand({ command: `DLTF ${tempLib}/${tempSPF}`, noLibList: true });
     // Reset config
-    config.ccsidConversionEnabled = false;
+    config.ccsidConversionReadEnabled = false;
+    config.ccsidConversionSaveEnabled = false;
   }
 }
 

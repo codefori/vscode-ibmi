@@ -209,13 +209,16 @@ export namespace Tools {
    * Determines if CCSID conversion should be applied based on configuration and source file CCSID.
    * @param sourceCcsid The CCSID of the source file
    * @param config Connection configuration containing conversion settings
+   * @param direction Whether the member is being read or saved
    * @returns {requiresConversion, targetCcsid} - whether conversion is required and the target CCSID to use
    */
-  export function determineCcsidConversion(sourceCcsid: number, config: { ccsidConversionEnabled?: boolean, ccsidConvertFrom?: string, ccsidConvertTo?: string }): { requiresConversion: boolean, targetCcsid: number } {
+  export function determineCcsidConversion(sourceCcsid: number, config: { ccsidConversionEnabled?: boolean, ccsidConversionReadEnabled?: boolean, ccsidConversionSaveEnabled?: boolean, ccsidConvertFrom?: string, ccsidConvertTo?: string }, direction: "read" | "save"): { requiresConversion: boolean, targetCcsid: number } {
     const noConversion = { requiresConversion: false, targetCcsid: 0 };
 
     // conversion must be enabled
-    if (!config.ccsidConversionEnabled) {
+    const enabled = (direction === "read" ? config.ccsidConversionReadEnabled : config.ccsidConversionSaveEnabled)
+      ?? config.ccsidConversionEnabled;
+    if (!enabled) {
       return noConversion;
     }
 

@@ -4,7 +4,7 @@ import type IBMi from "../../api/IBMi";
 import { Tools } from "../../api/Tools";
 import type { SourceDateHandler } from "./sourceDateHandler";
 import { archiveSourceMemberSnapshot } from "./sourceMemberArchive";
-import { withSourceBidiSQL } from "./sourceBidi";
+import { withSourceBidiSQL, type SourceBidiPurpose } from "./sourceBidi";
 
 const DEFAULT_SRCDTA_LENGTH = 100;
 const saveQueues = new Map<string, Promise<void>>();
@@ -185,17 +185,17 @@ async function readRecordLength(connection: IBMi, uri: vscode.Uri, alias: string
     return recordLength;
 }
 
-async function saveRowsToHost(connection: IBMi, uri: vscode.Uri, rows: [number, number, string][], recordLength: number) {
+async function saveRowsToHost(connection: IBMi, uri: vscode.Uri, rows: [number, number, string][], recordLength: number, bidiPurpose: SourceBidiPurpose = "source") {
     const { library, file, name } = connection.parserMemberPath(uri.path);
     const config = connection.getConfig();
     let sourceCcsid = 0;
-    if (config.ccsidConversionEnabled) {
+    if (config.ccsidConversionSaveEnabled ?? config.ccsidConversionEnabled) {
         const [columnInfo] = await connection.runSQL(
             `select CCSID from QSYS2.SYSCOLUMNS where (TABLE_SCHEMA, TABLE_NAME, COLUMN_NAME) = ('${library}', '${file}', 'SRCDTA')`
         ) as { CCSID: number }[];
         sourceCcsid = Number(columnInfo?.CCSID) || 0;
     }
-    const { requiresConversion, targetCcsid } = Tools.determineCcsidConversion(sourceCcsid, config);
+    const { requiresConversion, targetCcsid } = Tools.determineCcsidConversion(sourceCcsid, config, "save");
     const castCCSID = requiresConversion ? ` CCSID ${targetCcsid}` : ``;
 
     const targetAlias = buildTempObjectName(`C4I_MBR_ALIAS`, library, file, name);
@@ -302,7 +302,7 @@ async function saveRowsToHost(connection: IBMi, uri: vscode.Uri, rows: [number, 
             const elapsedMs = Date.now() - startedAt;
             connection.appendOutput(`[Source save] Mapepire SQL ${completed ? `completed` : `finished with errors`} in ${elapsedMs}ms.\n`);
         }
-    });
+    }, bidiPurpose);
 }
 
 function normalizeSourceDate(rawDate: string | undefined): number {
@@ -356,7 +356,7 @@ export async function restoreSourceMbrToHost(options: RestoreSourceMbrOptions) {
     }
 
     const rows = buildRows(body, recordLength, dates);
-    await saveRowsToHost(connection, uri, rows, recordLength);
+    await saveRowsToHost(connection, uri, rows, recordLength, "restore");
 }
 
 export async function saveSourceMbrToHost(options: SaveSourceMbrOptions) {
