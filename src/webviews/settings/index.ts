@@ -30,14 +30,14 @@ const TERMINAL_TYPES = [
 const INVALID_TARGET_CCSIDS = ["65534", "65535"]; // invalid target CCSIDs for conversion
 
 const BIDI_STRING_TYPES = [
-  { value: `4`, label: `Visual LTR` },
-  { value: `5`, label: `Logical LTR` },
-  { value: `6`, label: `Logical RTL` },
-  { value: `7`, label: `Visual, contextual LTR` },
-  { value: `8`, label: `Visual RTL` },
-  { value: `9`, label: `Visual RTL with punctuation mirroring` },
-  { value: `10`, label: `Logical, contextual LTR` },
-  { value: `11`, label: `Logical, contextual RTL` },
+  { value: `4`, label: vscode.l10n.t(`Visual LTR`) },
+  { value: `5`, label: vscode.l10n.t(`Logical LTR`) },
+  { value: `6`, label: vscode.l10n.t(`Logical RTL`) },
+  { value: `7`, label: vscode.l10n.t(`Visual, contextual LTR`) },
+  { value: `8`, label: vscode.l10n.t(`Visual RTL`) },
+  { value: `9`, label: vscode.l10n.t(`Visual RTL with punctuation mirroring`) },
+  { value: `10`, label: vscode.l10n.t(`Logical, contextual LTR`) },
+  { value: `11`, label: vscode.l10n.t(`Logical, contextual RTL`) },
 ];
 
 const SQL_NAMING = [
@@ -157,7 +157,7 @@ export class SettingsUI {
           .addCheckbox(`autoConvertIFSccsid`, `Support EBCDIC streamfiles`, `Enable converting EBCDIC to UTF-8 when opening streamfiles. When disabled, assumes all streamfiles are in UTF8. When enabled, will open streamfiles regardless of encoding. May slow down open and save operations.<br><br>You can find supported CCSIDs with <code>/usr/bin/iconv -l</code>`, config.autoConvertIFSccsid)
           .addHorizontalRule()
           .addCheckbox(`autoSaveBeforeAction`, `Auto Save for Actions`, `When current editor has unsaved changes, automatically save it before running an action.`, config.autoSaveBeforeAction)
-          .addCheckbox(`showMemberOperationStatus`, `Show member load/save status`, `Show loading, saving, completion, and errors for source members in the status bar.`, config.showMemberOperationStatus)
+          .addCheckbox(`showMemberOperationStatus`, vscode.l10n.t(`Show member load/save status`), vscode.l10n.t(`Show loading, saving, completion, and errors for source members in the status bar.`), config.showMemberOperationStatus)
           .addInput(`hideCompileErrors`, `Errors to ignore`, `A comma delimited list of errors to be hidden from the result of an Action in the EVFEVENT file. Useful for codes like <code>RNF5409</code>.`, { default: config.hideCompileErrors.join(`, `) })
           .addHorizontalRule()
           .addInput(`statusBarColor`, vscode.l10n.t(`Status bar color`), vscode.l10n.t(`The color of this system's name in the status bar. Useful to tell your systems apart at a glance. Pick black to keep the color of the current theme.<br/>Each profile can carry its own color: when a profile is active, this is the color of that profile.`), { default: config.statusBarColor || `#000000`, inputType: "color" })
@@ -186,46 +186,46 @@ export class SettingsUI {
         sourceTab
           .addInput(`sourceFileCCSID`, `Source file CCSID`, `The CCSID of source files on your system. You should only change this setting from <code>*FILE</code> if you have a source file that is 65535 - otherwise use <code>*FILE</code>. Note that this config is used to fetch all members. If you have any source files using 65535, you have bigger problems.`, { default: config.sourceFileCCSID, minlength: 1, maxlength: 5 })
           .addHorizontalRule()
-          .addHeading(`Intermediate CCSID conversion`, 3)
-          .addParagraph(`Use another character encoding between the member’s encoding and Unicode. When JDBC BiDi support is enabled for an operation, JDBC handles conversion directly instead, so its ordering options remain effective.`)
-          .addCheckbox(`ccsidConversionReadEnabled`, `Use intermediate conversion when reading`, `Convert member text through the selected intermediate CCSID when opening it.`, config.ccsidConversionReadEnabled)
-          .addCheckbox(`ccsidConversionSaveEnabled`, `Use intermediate conversion when saving`, `Convert editor text through the selected intermediate CCSID when saving it to the member.`, config.ccsidConversionSaveEnabled)
-          .addSelect(`ccsidConvertFrom`, `Apply to members with CCSID`, sourceCcsidOptions)
-          .addSelect(`ccsidConvertTo`, `Intermediate CCSID`, targetCcsidOptions)
+          .addHeading(vscode.l10n.t(`Intermediate CCSID conversion`), 3)
+          .addParagraph(vscode.l10n.t(`Use another character encoding between the member’s encoding and Unicode. When JDBC BiDi support is enabled for an operation, JDBC handles conversion directly instead, so its ordering options remain effective.`))
+          .addCheckbox(`ccsidConversionReadEnabled`, vscode.l10n.t(`Use intermediate conversion when reading`), vscode.l10n.t(`Convert member text through the selected intermediate CCSID when opening it.`), config.ccsidConversionReadEnabled)
+          .addCheckbox(`ccsidConversionSaveEnabled`, vscode.l10n.t(`Use intermediate conversion when saving`), vscode.l10n.t(`Convert editor text through the selected intermediate CCSID when saving it to the member.`), config.ccsidConversionSaveEnabled)
+          .addSelect(`ccsidConvertFrom`, vscode.l10n.t(`Apply to members with CCSID`), sourceCcsidOptions)
+          .addSelect(`ccsidConvertTo`, vscode.l10n.t(`Intermediate CCSID`), targetCcsidOptions)
           .addHorizontalRule()
-          .addCheckbox(`enableSourceDates`, `Enable Source Dates`, `When enabled, source dates will be retained and updated when editing source members. Requires restart when changed.`, config.enableSourceDates)
-          .addCheckbox(`sourceBidiEnabled`, `Enable JDBC BiDi support`, `Controls text ordering when JDBC converts between IBM i’s character encoding and the Unicode text used by VS Code. Applies to reading with Source Dates enabled; saving also requires Use Mapepire for Source Member Saves.`, config.sourceBidiEnabled)
-          .addParagraph(`Mixed-direction text may look different in VS Code and a 5250 emulator, especially around brackets, punctuation and signed numbers. Conversion can be ambiguous; the selected options also affect the result. Only Hebrew has been tested.`)
-          .addSelect(`sourceBidiStringType`, `BiDi string type`, BIDI_STRING_TYPES.map(type => ({
+          .addCheckbox(`enableSourceDates`, vscode.l10n.t(`Enable Source Dates`), vscode.l10n.t(`When enabled, source dates will be retained and updated when editing source members. Requires restart when changed.`), config.enableSourceDates)
+          .addCheckbox(`sourceBidiEnabled`, vscode.l10n.t(`Enable JDBC BiDi support`), vscode.l10n.t(`Controls text ordering when JDBC converts between IBM i’s character encoding and the Unicode text used by VS Code. Applies to reading with Source Dates enabled; saving also requires Use Mapepire for Source Member Saves.`), config.sourceBidiEnabled)
+          .addParagraph(vscode.l10n.t(`Mixed-direction text may look different in VS Code and a 5250 emulator, especially around brackets, punctuation and signed numbers. Conversion can be ambiguous; the selected options also affect the result. Only Hebrew has been tested.`))
+          .addSelect(`sourceBidiStringType`, vscode.l10n.t(`BiDi string type`), BIDI_STRING_TYPES.map(type => ({
             value: type.value,
             text: ``,
-            description: `Type ${type.value} - ${type.label}`,
+            description: vscode.l10n.t(`Type {0} - {1}`, type.value, type.label),
             selected: config.sourceBidiStringType === type.value,
-          })), `The string type used for JDBC BiDi conversion.`)
-          .addCheckbox(`sourceBidiImplicitReordering`, `Implicit reordering`, `Use implicit reordering during JDBC BiDi conversion.`, config.sourceBidiImplicitReordering)
-          .addCheckbox(`sourceBidiNumericOrdering`, `Numeric ordering`, `Use numeric ordering during JDBC BiDi conversion.`, config.sourceBidiNumericOrdering)
-          .addCheckbox(`sourceBidiWordBreak`, `Word break (experimental)`, `Keep whitespace in the base text direction during conversion. Uses a temporary Java helper in a dedicated SSH Mapepire process. May improve bracket grouping but change how signed numbers appear compared with VS Code. Check the result in your emulator.`, config.sourceBidiWordBreak)
-          .addCheckbox(`useMapepireForSourceMemberSaves`, `Use Mapepire for Source Member Saves`, `When enabled, source member saves with source dates use a Mapepire SQL staging flow with alias-based SQL INSERT (instead of the legacy RUNSQLSTM temporary script flow).`, config.useMapepireForSourceMemberSaves)
-          .addInput(`mapepireSaveBufferSize`, `Mapepire Save Buffer Size in rows`, `Number of rows staged in each Mapepire SQL save batch. Lower values may be more reliable on slower connections. (500 or more recommended).`, { default: String(config.mapepireSaveBufferSize ?? 500), inputType: "number", min: 1 })
-          .addCheckbox(`sourceMemberSaveArchiveEnabled`, `Source Member Save: Enable Local Archive`, `When enabled, the previous source member content is archived locally before a source-date save writes to IBM i.`, config.sourceMemberSaveArchiveEnabled)
-          .addInput(`sourceMemberSaveArchivePath`, `Source Member Save: Local Archive Path`, `Directory for local archive snapshots. Supports <code>~/</code> and relative paths (resolved from the first workspace folder).`, { default: config.sourceMemberSaveArchivePath, minlength: 1 })
-          .addInput(`sourceMemberSaveArchiveMaxFiles`, `Source Member Save: Max Snapshots per Member`, `Retention limit for local archive snapshots kept per source member (default 25).`, { default: String(config.sourceMemberSaveArchiveMaxFiles), inputType: "number", min: 1 })
-          .addCheckbox(`sourceDateGutter`, `Source Dates in Gutter`, `When enabled, source dates will be displayed in the gutter. This also enables date search and sequence view.`, config.sourceDateGutter)
+          })), vscode.l10n.t(`The string type used for JDBC BiDi conversion.`))
+          .addCheckbox(`sourceBidiImplicitReordering`, vscode.l10n.t(`Implicit reordering`), vscode.l10n.t(`Use implicit reordering during JDBC BiDi conversion.`), config.sourceBidiImplicitReordering)
+          .addCheckbox(`sourceBidiNumericOrdering`, vscode.l10n.t(`Numeric ordering`), vscode.l10n.t(`Use numeric ordering during JDBC BiDi conversion.`), config.sourceBidiNumericOrdering)
+          .addCheckbox(`sourceBidiWordBreak`, vscode.l10n.t(`Word break (experimental)`), vscode.l10n.t(`Keep whitespace in the base text direction during conversion. Uses a temporary Java helper in a dedicated SSH Mapepire process. May improve bracket grouping but change how signed numbers appear compared with VS Code. Check the result in your emulator.`), config.sourceBidiWordBreak)
+          .addCheckbox(`useMapepireForSourceMemberSaves`, vscode.l10n.t(`Use Mapepire for Source Member Saves`), vscode.l10n.t(`When enabled, source member saves with source dates use a Mapepire SQL staging flow with alias-based SQL INSERT (instead of the legacy RUNSQLSTM temporary script flow).`), config.useMapepireForSourceMemberSaves)
+          .addInput(`mapepireSaveBufferSize`, vscode.l10n.t(`Mapepire Save Buffer Size in rows`), vscode.l10n.t(`Number of rows staged in each Mapepire SQL save batch. Lower values may be more reliable on slower connections. (500 or more recommended).`), { default: String(config.mapepireSaveBufferSize ?? 500), inputType: "number", min: 1 })
+          .addCheckbox(`sourceMemberSaveArchiveEnabled`, vscode.l10n.t(`Source Member Save: Enable Local Archive`), vscode.l10n.t(`When enabled, the previous source member content is archived locally before a source-date save writes to IBM i.`), config.sourceMemberSaveArchiveEnabled)
+          .addInput(`sourceMemberSaveArchivePath`, vscode.l10n.t(`Source Member Save: Local Archive Path`), vscode.l10n.t(`Directory for local archive snapshots. Supports <code>~/</code> and relative paths (resolved from the first workspace folder).`), { default: config.sourceMemberSaveArchivePath, minlength: 1 })
+          .addInput(`sourceMemberSaveArchiveMaxFiles`, vscode.l10n.t(`Source Member Save: Max Snapshots per Member`), vscode.l10n.t(`Retention limit for local archive snapshots kept per source member (default 25).`), { default: String(config.sourceMemberSaveArchiveMaxFiles), inputType: "number", min: 1 })
+          .addCheckbox(`sourceDateGutter`, vscode.l10n.t(`Source Dates in Gutter`), vscode.l10n.t(`When enabled, source dates will be displayed in the gutter. This also enables date search and sequence view.`), config.sourceDateGutter)
           .addHorizontalRule()
-          .addHeading(`Archive restore: JDBC bidirectional conversion`, 3)
-          .addParagraph(`Controls text ordering when restoring an archived member. These settings also apply when Source Dates is off.`)
-          .addCheckbox(`archiveRestoreBidiEnabled`, `Enable JDBC BiDi support for archive restore`, `Use these conversion options when restoring an archived member to IBM i.`, config.archiveRestoreBidiEnabled)
-          .addParagraph(`Restored mixed-direction text may look different in VS Code and a 5250 emulator. Check brackets, punctuation and signed numbers after restoring. Only Hebrew has been tested.`)
-          .addSelect(`archiveRestoreBidiStringType`, `BiDi string type`, BIDI_STRING_TYPES.map(type => ({
+          .addHeading(vscode.l10n.t(`Archive restore: JDBC bidirectional conversion`), 3)
+          .addParagraph(vscode.l10n.t(`Controls text ordering when restoring an archived member. These settings also apply when Source Dates is off.`))
+          .addCheckbox(`archiveRestoreBidiEnabled`, vscode.l10n.t(`Enable JDBC BiDi support for archive restore`), vscode.l10n.t(`Use these conversion options when restoring an archived member to IBM i.`), config.archiveRestoreBidiEnabled)
+          .addParagraph(vscode.l10n.t(`Restored mixed-direction text may look different in VS Code and a 5250 emulator. Check brackets, punctuation and signed numbers after restoring. Only Hebrew has been tested.`))
+          .addSelect(`archiveRestoreBidiStringType`, vscode.l10n.t(`BiDi string type`), BIDI_STRING_TYPES.map(type => ({
             value: type.value,
             text: ``,
-            description: `Type ${type.value} - ${type.label}`,
+            description: vscode.l10n.t(`Type {0} - {1}`, type.value, type.label),
             selected: config.archiveRestoreBidiStringType === type.value,
-          })), `The string type used when restoring an archived member.`)
-          .addCheckbox(`archiveRestoreBidiImplicitReordering`, `Implicit reordering`, `Use implicit reordering when restoring an archived member.`, config.archiveRestoreBidiImplicitReordering)
-          .addCheckbox(`archiveRestoreBidiNumericOrdering`, `Numeric ordering`, `Use numeric ordering when restoring an archived member.`, config.archiveRestoreBidiNumericOrdering)
-          .addCheckbox(`archiveRestoreBidiWordBreak`, `Word break (experimental)`, `Keep whitespace in the base text direction during conversion. Uses a temporary Java helper in a dedicated SSH Mapepire process. May improve bracket grouping but change how signed numbers appear compared with VS Code. Check the result in your emulator.`, config.archiveRestoreBidiWordBreak)
-          .addParagraph(`When JDBC BiDi support for archive restore is off, intermediate conversion follows Use intermediate conversion when saving above.`)
+          })), vscode.l10n.t(`The string type used when restoring an archived member.`))
+          .addCheckbox(`archiveRestoreBidiImplicitReordering`, vscode.l10n.t(`Implicit reordering`), vscode.l10n.t(`Use implicit reordering when restoring an archived member.`), config.archiveRestoreBidiImplicitReordering)
+          .addCheckbox(`archiveRestoreBidiNumericOrdering`, vscode.l10n.t(`Numeric ordering`), vscode.l10n.t(`Use numeric ordering when restoring an archived member.`), config.archiveRestoreBidiNumericOrdering)
+          .addCheckbox(`archiveRestoreBidiWordBreak`, vscode.l10n.t(`Word break (experimental)`), vscode.l10n.t(`Keep whitespace in the base text direction during conversion. Uses a temporary Java helper in a dedicated SSH Mapepire process. May improve bracket grouping but change how signed numbers appear compared with VS Code. Check the result in your emulator.`), config.archiveRestoreBidiWordBreak)
+          .addParagraph(vscode.l10n.t(`When JDBC BiDi support for archive restore is off, intermediate conversion follows Use intermediate conversion when saving above.`))
           .addHorizontalRule()
           .addSelect(`defaultDeploymentMethod`, `Default Deployment Method`, [
             {

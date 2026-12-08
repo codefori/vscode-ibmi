@@ -3,7 +3,7 @@ import type IBMi from "../../IBMi";
 import type { SourceDateHandler } from "../../../filesystems/qsys/sourceDateHandler";
 
 vi.mock("vscode", () => ({
-    default: { window: {}, workspace: { textDocuments: [] } },
+    default: { window: {}, workspace: { textDocuments: [] }, l10n: { t: (message: string, ...args: unknown[]) => message.replace(/\{(\d+)\}/g, (_, index) => String(args[Number(index)])) } },
 }));
 
 import { restoreSourceMbrToHost, saveSourceMbrToHost } from "../../../filesystems/qsys/sourceMemberSave";

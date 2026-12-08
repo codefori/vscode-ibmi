@@ -199,7 +199,7 @@ async function saveRowsToHost(connection: IBMi, uri: vscode.Uri, rows: [number, 
             ) as { CCSID: number }[];
             sourceCcsid = Number(columnInfo?.CCSID) || 0;
             if (usesBidi && !sourceCcsid) {
-                throw new Error(`Cannot determine SRCDTA CCSID for ${library}/${file}; JDBC BiDi save was not attempted.`);
+                throw new Error(vscode.l10n.t(`Cannot determine SRCDTA CCSID for {0}/{1}; JDBC BiDi save was not attempted.`, library, file));
             }
         }
         const { requiresConversion, targetCcsid } = Tools.determineCcsidConversion(sourceCcsid, config, "save");
@@ -283,7 +283,7 @@ async function saveRowsToHost(connection: IBMi, uri: vscode.Uri, rows: [number, 
                         `Insert into ${targetAlias} (SRCSEQ, SRCDAT, SRCDTA) Select SRCSEQ, SRCDAT, SRCDTA From ${backupTable} Order by SRCSEQ`
                     ].join(`;\n`)).catch(() => { });
 
-                    throw new Error(`Post-save verification failed (expected ${expectedCount} rows, found ${targetCount}). Restored backup content.`);
+                    throw new Error(vscode.l10n.t(`Post-save verification failed (expected {0} rows, found {1}). Restored backup content.`, expectedCount, targetCount));
                 }
 
                 connection.appendOutput(`[Source save] Mapepire SQL target rows=${targetCount}.\n`);

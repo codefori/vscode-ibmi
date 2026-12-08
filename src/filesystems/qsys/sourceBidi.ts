@@ -1,3 +1,4 @@
+import vscode from "vscode";
 import type { JDBCOptions } from "@ibm/mapepire-js";
 import type IBMi from "../../api/IBMi";
 import type { ConnectionConfig } from "../../api/configuration/config/types";
@@ -41,7 +42,7 @@ export async function withSourceBidiSQL<T>(connection: IBMi, operation: (session
   }
 
   const mapepire = await connection.getComponent<Mapepire>(`mapepire`);
-  if (!mapepire) throw new Error(`Mapepire component is not available for JDBC BiDi conversion.`);
+  if (!mapepire) throw new Error(vscode.l10n.t(`Mapepire component is not available for JDBC BiDi conversion.`));
 
   const runInJob = async (jvmArgs?: string[]) => {
     const job = await mapepire.newJob(connection, {

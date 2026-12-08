@@ -4,7 +4,7 @@ import type { ConnectionConfig, BidiStringType } from "../../configuration/confi
 import type { SourceDateHandler } from "../../../filesystems/qsys/sourceDateHandler";
 
 const state = vi.hoisted(() => ({ connection: undefined as IBMi | undefined }));
-vi.mock("vscode", () => ({ default: { window: {}, workspace: { textDocuments: [] } } }));
+vi.mock("vscode", () => ({ default: { window: {}, workspace: { textDocuments: [] }, l10n: { t: (message: string, ...args: unknown[]) => message.replace(/\{(\d+)\}/g, (_, index) => String(args[Number(index)])) } } }));
 vi.mock("../../IBMi", () => ({ default: { CCSID_NOCONVERSION: 65535 } }));
 vi.mock("../../../instantiate", () => ({ instance: { getConnection: () => state.connection } }));
 vi.mock("../../../filesystems/qsys/sourceDateHandler", () => ({ getAliasName: (uri: { toString(): string }) => uri.toString() }));
