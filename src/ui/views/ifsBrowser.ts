@@ -205,6 +205,8 @@ class IFSDirectoryItem extends IFSItem {
     this.contextValue = `directory${protectedDir ? `_protected` : ``}`;
     this.iconPath = protectedDir ? new vscode.ThemeIcon("lock-small") :
       file.symlink !== undefined ? new vscode.ThemeIcon("file-symlink-directory") : vscode.ThemeIcon.Folder;
+    // Lets file decoration providers (e.g. Git extensions) decorate directories and propagate decorations from their children
+    this.resourceUri = vscode.Uri.parse(this.path).with({ scheme: `streamfile` });
   }
 
   async getChildren(): Promise<BrowserItem[]> {
