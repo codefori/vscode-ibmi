@@ -8,7 +8,9 @@ import { instance } from "../../instantiate";
 import { IBMiMember, QsysFsOptions } from "../../typings";
 import { ExtendedIBMiContent } from "./extendedContent";
 import { waitOnReconnect } from "./FSUtils";
-import { SourceDateHandler } from "./sourceDateHandler";
+import { getAliasName, SourceDateHandler } from "./sourceDateHandler";
+import { consumeSourceMemberSaveAs, prepareNativeSaveAsSourceDates } from "./sourceMemberSave";
+import { MemberOperationStatus } from "./memberOperationStatus";
 
 export function getMemberUri(member: IBMiMember, options?: QsysFsOptions) {
     return getUriFromPath(`${member.asp ? `${member.asp}/` : ``}${member.library}/${member.file}/${member.name}.${member.extension}`, options);
@@ -48,6 +50,7 @@ export class QSysFS implements vscode.FileSystemProvider {
     private readonly savedAsMembers: Set<string> = new Set;
     private readonly sourceDateHandler: SourceDateHandler;
     private readonly extendedContent: ExtendedIBMiContent;
+    private readonly memberOperations: MemberOperationStatus;
     private extendedMemberSupport = false;
     private emitter = new vscode.EventEmitter<vscode.FileChangeEvent[]>();
     onDidChangeFile: vscode.Event<vscode.FileChangeEvent[]> = this.emitter.event;
@@ -55,6 +58,8 @@ export class QSysFS implements vscode.FileSystemProvider {
     constructor(context: vscode.ExtensionContext) {
         this.sourceDateHandler = new SourceDateHandler(context);
         this.extendedContent = new ExtendedIBMiContent(this.sourceDateHandler);
+        this.memberOperations = new MemberOperationStatus();
+        context.subscriptions.push(this.memberOperations);
 
         instance.subscribe(
             context,
@@ -71,6 +76,7 @@ export class QSysFS implements vscode.FileSystemProvider {
             });
 
         context.subscriptions.push(onCodeForIBMiConfigurationChange("connectionSettings", () => {
+            this.updateMemberOperationStatus();
             if (this.extendedMemberSupport !== instance.getConnection()?.getConfig().enableSourceDates) {
                 instance.getStorage()?.unmarkMessageAsShown(SOURCE_DATES_RESET_WARNING);
                 this.updateMemberSupport();
@@ -88,6 +94,7 @@ export class QSysFS implements vscode.FileSystemProvider {
     }
 
     private updateMemberSupport() {
+        this.updateMemberOperationStatus();
         this.extendedMemberSupport = false
         const connection = instance.getConnection();
         const config = connection?.getConfig();
@@ -101,6 +108,11 @@ export class QSysFS implements vscode.FileSystemProvider {
         }
 
         this.sourceDateHandler.setEnabled(this.extendedMemberSupport);
+    }
+
+    private updateMemberOperationStatus() {
+        const connection = instance.getConnection();
+        this.memberOperations.setEnabled(!!connection && connection.getConfig().showMemberOperationStatus !== false);
     }
 
     async stat(uri: vscode.Uri): Promise<vscode.FileStat> {
@@ -191,7 +203,14 @@ export class QSysFS implements vscode.FileSystemProvider {
         return memberParts;
     }
 
-    async readFile(uri: vscode.Uri, retrying?: boolean): Promise<Uint8Array> {
+    readFile(uri: vscode.Uri, retrying?: boolean): Promise<Uint8Array> {
+        this.updateMemberOperationStatus();
+        // A cancelled reconnect returns an empty buffer without having read a member.
+        if (!instance.getConnection()) return this.readMember(uri, retrying);
+        return this.memberOperations.run(`load`, uri, () => this.readMember(uri, retrying));
+    }
+
+    private async readMember(uri: vscode.Uri, retrying?: boolean): Promise<Uint8Array> {
         const connection = instance.getConnection();
         if (connection) {
             const contentApi = connection.getContent();
@@ -205,7 +224,7 @@ export class QSysFS implements vscode.FileSystemProvider {
                     await contentApi.downloadMemberContent(library, file, member);
             } catch (error) {
                 if (!retrying && await this.stat(uri)) { //Check if exists on an iASP and retry if so
-                    return this.readFile(uri, true);
+                    return this.readMember(uri, true);
                 }
                 throw error;
             }
@@ -228,7 +247,12 @@ export class QSysFS implements vscode.FileSystemProvider {
         }
     }
 
-    async writeFile(uri: vscode.Uri, content: Uint8Array, options: { readonly create: boolean; readonly overwrite: boolean; }) {
+    writeFile(uri: vscode.Uri, content: Uint8Array, options: { readonly create: boolean; readonly overwrite: boolean; }) {
+        this.updateMemberOperationStatus();
+        return this.memberOperations.run(`save`, uri, () => this.writeMember(uri, content, options));
+    }
+
+    private async writeMember(uri: vscode.Uri, content: Uint8Array, options: { readonly create: boolean; readonly overwrite: boolean; }) {
         const connection = instance.getConnection();
         if (connection) {
             const readonly = connection.getConfig().readOnlyMode;
@@ -241,9 +265,18 @@ export class QSysFS implements vscode.FileSystemProvider {
 
             if (!content.length) { //Coming from "Save as"
                 const isCreated = await this.createMember(connection, uri, library, file, member, extension);
+                await this.prepareNativeSaveAs(connection, uri);
                 if (isCreated) {
                     return;
                 }
+            }
+
+            const saveAs = consumeSourceMemberSaveAs(uri);
+            if (saveAs) {
+                const alias = getAliasName(uri);
+                this.sourceDateHandler.baseDates.set(alias, saveAs.sourceDates.slice());
+                this.sourceDateHandler.baseSource.set(alias, saveAs.body);
+                this.sourceDateHandler.baseSequences.delete(alias);
             }
 
             this.savedAsMembers.delete(uri.path);
@@ -267,6 +300,34 @@ export class QSysFS implements vscode.FileSystemProvider {
         else {
             throw new FileSystemError("Not connected to IBM i");
         }
+    }
+
+    private async prepareNativeSaveAs(connection: IBMi, targetUri: vscode.Uri) {
+        const config = connection.getConfig();
+        const activeDocument = vscode.window.activeTextEditor?.document;
+        const sourceDates = activeDocument
+            ? this.sourceDateHandler.baseDates.get(getAliasName(activeDocument.uri))
+            : undefined;
+
+        await prepareNativeSaveAsSourceDates({
+            useMapepireForSourceMemberSaves: config.useMapepireForSourceMemberSaves === true,
+            activeDocument,
+            targetUri,
+            sourceDates,
+            readSourceDates: activeDocument ? async () => {
+                const { library, file, name } = connection.parserMemberPath(activeDocument.uri.path);
+                const overFile = await connection.getContent().overDBFile(library, file, name);
+                try {
+                    const rows = await connection.runSQL(
+                        `SELECT CASE WHEN LOCATE('40', HEX(SRCDAT)) > 0 THEN 0 ELSE SRCDAT END AS SRCDAT FROM ${overFile} ORDER BY SRCSEQ`
+                    ) as { SRCDAT: number }[];
+
+                    return rows.map(row => String(Number(row.SRCDAT || 0)).padStart(6, `0`));
+                } finally {
+                    await connection.getContent().deleteOVRDBFile(overFile);
+                }
+            } : undefined,
+        });
     }
 
     rename(oldUri: vscode.Uri, newUri: vscode.Uri, options: { readonly overwrite: boolean; }): void | Thenable<void> {

@@ -29,7 +29,8 @@ const dist = path.resolve(__dirname, `dist`);
 fs.rmSync(dist, { recursive: true, force: true });
 fs.mkdirSync(dist, { recursive: true });
 const files = [
-  { name: `${SERVER_FILE_PREFIX}${VERSION}.jar`, relative: `node_modules/@ibm/mapepire-js/dist/${SERVER_FILE_PREFIX}${VERSION}.jar` }
+  { name: `${SERVER_FILE_PREFIX}${VERSION}.jar`, relative: `node_modules/@ibm/mapepire-js/dist/${SERVER_FILE_PREFIX}${VERSION}.jar` },
+  { name: `bidi-word-break-agent.jar`, relative: `resources/bidi-word-break-agent.jar` }
 ];
 
 for (const file of files) {

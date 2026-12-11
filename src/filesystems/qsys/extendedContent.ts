@@ -7,6 +7,8 @@ import IBMi from "../../api/IBMi";
 import { Tools } from "../../api/Tools";
 import { instance } from "../../instantiate";
 import { getAliasName, SourceDateHandler } from "./sourceDateHandler";
+import { saveSourceMbrToHost } from "./sourceMemberSave";
+import { withSourceBidiSQL } from "./sourceBidi";
 
 const tmpFile = util.promisify(tmp.file);
 const writeFileAsync = util.promisify(fs.writeFile);
@@ -28,65 +30,79 @@ export class ExtendedIBMiContent {
     if (connection) {
       const alias = getAliasName(uri);
       const { library, file, name } = connection.parserMemberPath(uri.path);
-      const overFile = await connection.getContent().overDBFile(library, file, name);
-      try {
-        // Query the column-specific CCSID and LENGTH for SRCDTA from SYSCOLUMNS
-        // Mapepire SQL cannot read columns with CCSID 65535, so we must cast to the job CCSID
-        const [columnInfo] = await connection.runSQL(
-          `SELECT CCSID, LENGTH FROM QSYS2.SYSCOLUMNS WHERE TABLE_SCHEMA = '${library}' AND TABLE_NAME = '${file}' AND COLUMN_NAME = 'SRCDTA'`
-        ) as { CCSID: number, LENGTH: number }[];
+      return withSourceBidiSQL(connection, async ({ runSQL, usesBidi }) => {
+        const overFile = usesBidi
+          ? `QTEMP.${Tools.makeid().toUpperCase()}`
+          : await connection.getContent().overDBFile(library, file, name);
+        try {
+          if (usesBidi) {
+            await runSQL(`create alias ${overFile} for ${library}.${file}(${name})`);
+          }
+          // Query the column-specific CCSID and LENGTH for SRCDTA from SYSCOLUMNS
+          // Mapepire SQL cannot read columns with CCSID 65535, so we must cast to the job CCSID
+          const [columnInfo] = await runSQL(
+            `select CCSID, LENGTH from QSYS2.SYSCOLUMNS where (TABLE_SCHEMA, TABLE_NAME, COLUMN_NAME) = ('${library}', '${file}', 'SRCDTA')`
+          ) as { CCSID: number, LENGTH: number }[];
 
-        const columnCcsid = columnInfo?.CCSID || 0;
-        const columnLength = columnInfo?.LENGTH || DEFAULT_RECORD_LENGTH;
+          const columnCcsid = columnInfo?.CCSID || 0;
+          const columnLength = columnInfo?.LENGTH || DEFAULT_RECORD_LENGTH;
 
-        // Cache the record length for later use (e.g., in upload operations)
-        if (!this.sourceDateHandler.recordLengths.has(alias)) {
-          this.sourceDateHandler.recordLengths.set(alias, columnLength);
+          // Cache the record length for later use (e.g., in upload operations)
+          if (!this.sourceDateHandler.recordLengths.has(alias)) {
+            this.sourceDateHandler.recordLengths.set(alias, columnLength);
+          }
+
+          // getCcsid() returns the job's DEFAULT_CCSID (from ACTIVE_JOB_INFO at connect time),
+          // which IBM i guarantees is never 65535 even when the job CCSID is *HEX.
+          const jobCcsid = connection.getCcsid();
+          const { requiresConversion, targetCcsid } = Tools.determineCcsidConversion(columnCcsid, connection.getConfig(), "read");
+
+          // Build the SELECT statement with conditional CAST for CCSID 65535
+          // TRANSLATE maps x'00' to blank: legacy members can contain NUL bytes (e.g. old
+          // tooling wrote NUL-terminated strings into full-length CHAR fields), and a single
+          // NUL makes VS Code treat the downloaded document as binary and refuse to display it.
+          let srcdtaColumn: string;
+          if (columnCcsid === IBMi.CCSID_NOCONVERSION) {
+            console.log(`[downloadMemberContentWithDates] CCSID 65535 detected for ${library}/${file}, using CAST to CCSID ${jobCcsid}`);
+            srcdtaColumn = `translate(cast(srcdta as varchar(${columnLength}) CCSID ${jobCcsid}), ' ', x'00') as srcdta`;
+          } else if (requiresConversion && !usesBidi) {
+            srcdtaColumn = `translate(cast(srcdta as varchar(${columnLength}) ccsid ${targetCcsid}), ' ', x'00') as srcdta`;
+          } else {
+            srcdtaColumn = `translate(srcdta, ' ', x'00') as srcdta`;
+          }
+
+          const rows = await runSQL(
+            `select case when locate('40',hex(srcdat)) > 0 then 0 else srcdat end as srcdat, srcseq, ${srcdtaColumn} from ${overFile}`
+          ) as { SRCDAT: number, SRCDTA: string, SRCSEQ: number }[];
+
+          if (rows.length === 0) {
+            rows.push({
+              SRCDAT: 0,
+              SRCDTA: ``,
+              SRCSEQ: 0
+            });
+          }
+
+          const sourceDates = rows.map(row => String(row.SRCDAT).padStart(6, `0`));
+          const body = rows
+            .map(row => row.SRCDTA.includes(`\\\t`) ? row.SRCDTA.replaceAll(`\\\t`, `\t`) : row.SRCDTA)
+            .join(`\n`);
+          const sequences = rows.map(row => Number(row.SRCSEQ));
+
+          this.sourceDateHandler.baseDates.set(alias, sourceDates);
+          this.sourceDateHandler.baseSource.set(alias, body);
+          this.sourceDateHandler.baseSequences.set(alias, sequences);
+
+          return body;
         }
-
-        // getCcsid() returns the job's DEFAULT_CCSID (from ACTIVE_JOB_INFO at connect time),
-        // which IBM i guarantees is never 65535 even when the job CCSID is *HEX.
-        const jobCcsid = connection.getCcsid();
-
-        // Build the SELECT statement with conditional CAST for CCSID 65535
-        // TRANSLATE maps x'00' to blank: legacy members can contain NUL bytes (e.g. old
-        // tooling wrote NUL-terminated strings into full-length CHAR fields), and a single
-        // NUL makes VS Code treat the downloaded document as binary and refuse to display it.
-        let srcdtaColumn: string;
-        if (columnCcsid === IBMi.CCSID_NOCONVERSION) {
-          console.log(`[downloadMemberContentWithDates] CCSID 65535 detected for ${library}/${file}, using CAST to CCSID ${jobCcsid}`);
-          srcdtaColumn = `translate(cast(srcdta as varchar(${columnLength}) CCSID ${jobCcsid}), ' ', x'00') as srcdta`;
-        } else {
-          srcdtaColumn = `translate(srcdta, ' ', x'00') as srcdta`;
+        finally {
+          if (usesBidi) {
+            await runSQL(`drop alias ${overFile}`).catch(() => { });
+          } else {
+            await connection.getContent().deleteOVRDBFile(overFile);
+          }
         }
-
-        const rows = await connection.runSQL(
-          `select case when locate('40',hex(srcdat)) > 0 then 0 else srcdat end as srcdat, srcseq, ${srcdtaColumn} from ${overFile}`
-        ) as { SRCDAT: number, SRCDTA: string, SRCSEQ: number }[];
-
-        if (rows.length === 0) {
-          rows.push({
-            SRCDAT: 0,
-            SRCDTA: ``,
-            SRCSEQ: 0
-          });
-        }
-
-        const sourceDates = rows.map(row => String(row.SRCDAT).padStart(6, `0`));
-        const body = rows
-          .map(row => row.SRCDTA.includes(`\\\t`) ? row.SRCDTA.replaceAll(`\\\t`, `\t`) : row.SRCDTA)
-          .join(`\n`);
-        const sequences = rows.map(row => Number(row.SRCSEQ));
-
-        this.sourceDateHandler.baseDates.set(alias, sourceDates);
-        this.sourceDateHandler.baseSource.set(alias, body);
-        this.sourceDateHandler.baseSequences.set(alias, sequences);
-
-        return body;
-      }
-      finally {
-        await connection.getContent().deleteOVRDBFile(overFile);
-      }
+      });
     }
   }
 
@@ -118,6 +134,16 @@ export class ExtendedIBMiContent {
     const connection = instance.getConnection();
     if (connection) {
       const config = connection.getConfig();
+      const useMapepireForSourceMemberSaves = config.useMapepireForSourceMemberSaves === true;
+
+      if (useMapepireForSourceMemberSaves) {
+        connection.appendOutput(`[Source save] Using Mapepire SQL path.\n`);
+        await this.saveSourceMbrToHost(connection, uri, body);
+        return;
+      }
+
+      connection.appendOutput(`[Source save] Using legacy RUNSQLSTM path.\n`);
+
       const setccsid = connection.remoteFeatures.setccsid;
 
       const alias = getAliasName(uri);
@@ -196,7 +222,7 @@ export class ExtendedIBMiContent {
           const asp = await connection.getLibraryIAsp(library);
           const memberPath = { library, name: file, member: name, asp };
           const sourceCcsid = await connection.getFileCcsid(memberPath);
-          const { requiresConversion, targetCcsid } = Tools.determineCcsidConversion(sourceCcsid, config);
+          const { requiresConversion, targetCcsid } = Tools.determineCcsidConversion(sourceCcsid, config, "save");
 
           let insertResult: undefined | CLCommandResult;
           if (requiresConversion) {
@@ -221,6 +247,18 @@ export class ExtendedIBMiContent {
         }
       }
     }
+  }
+
+  private async saveSourceMbrToHost(connection: IBMi, uri: vscode.Uri, body: string) {
+    await saveSourceMbrToHost({
+      connection,
+      uri,
+      body,
+      sourceDateHandler: this.sourceDateHandler,
+      ensureBaseSourceLoaded: async () => {
+        await this.downloadMemberContentWithDates(uri);
+      }
+    });
   }
 }
 

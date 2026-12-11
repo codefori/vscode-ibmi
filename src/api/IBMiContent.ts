@@ -204,7 +204,7 @@ export default class IBMiContent {
 
     // Fetch source file CCSID and determine if conversion is needed
     const sourceCcsid = await this.ibmi.getFileCcsid(path);
-    const { requiresConversion, targetCcsid } = Tools.determineCcsidConversion(sourceCcsid, this.config);
+    const { requiresConversion, targetCcsid } = Tools.determineCcsidConversion(sourceCcsid, this.config, "read");
 
     try {
       while (true) {
@@ -285,7 +285,7 @@ export default class IBMiContent {
       const path = Tools.qualifyPath(library, sourceFile, member, asp, true);
       // Fetch source file CCSID and determine if conversion is needed
       const sourceCcsid = await this.ibmi.getFileCcsid(path);
-      const { requiresConversion, targetCcsid } = Tools.determineCcsidConversion(sourceCcsid, this.config);
+      const { requiresConversion, targetCcsid } = Tools.determineCcsidConversion(sourceCcsid, this.config, "save");
 
       const tempRmt = Tools.ensureFullPath(this.getTempRemote(path), this.config.homeDirectory);
 
@@ -302,7 +302,7 @@ export default class IBMiContent {
           if (requiresConversion) {
             commands.push(
               `QSYS/CPY OBJ('${tempRmt}') TOOBJ('${tempRmt}') TOCCSID(${targetCcsid}) DTAFMT(*TEXT) REPLACE(*YES)`,
-              `QSYS/CPYFRMSTMF FROMSTMF('${tempRmt}') TOMBR('${Tools.qualifyPath("QTEMP", "QTEMPSRC", "TEMPMEMBER", undefined)}') MBROPT(*REPLACE) STMFCCSID(1208) DBFCCSID(${this.config.sourceFileCCSID})`,
+              `QSYS/CPYFRMSTMF FROMSTMF('${tempRmt}') TOMBR('${Tools.qualifyPath("QTEMP", "QTEMPSRC", "TEMPMEMBER", undefined)}') MBROPT(*REPLACE) STMFCCSID(${targetCcsid}) DBFCCSID(${this.config.sourceFileCCSID})`,
               `QSYS/CPYF FROMFILE(QTEMP/QTEMPSRC) FROMMBR(TEMPMEMBER) TOFILE(${library}/${sourceFile}) TOMBR(${member}) MBROPT(*REPLACE)`,
               `CHGATR OBJ('${tempRmt}') ATR(*CCSID) VALUE(1208)`
             );

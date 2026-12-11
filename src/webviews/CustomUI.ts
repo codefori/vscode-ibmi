@@ -269,6 +269,9 @@ export class CustomHTML extends Section {
             // Fields which are checkboxes
             const checkboxes = [${allFields.filter(field => field.type == `checkbox`).map(field => `'${field.id}'`).join(`,`)}];
 
+            // Subsettings controlled by another checkbox.
+            const dependentFields = ${JSON.stringify(allFields.filter(field => field.enabledBy).map(field => ({ id: field.id, type: field.type, enabledBy: field.enabledBy, readonly: field.readonly === true })))};
+
             // Fields that have value which can be returned
             const submitfields = [${allFields.filter(field => !notInputFields.includes(field.type)).map(field => `'${field.id}'`).join(`,`)}];
 
@@ -379,6 +382,19 @@ export class CustomHTML extends Section {
 
             document.addEventListener('DOMContentLoaded', () => {
               validateInputs();
+              for (const field of dependentFields) {
+                const element = document.getElementById(field.id);
+                const parents = [];
+                let parentId = field.enabledBy;
+                while (parentId) {
+                  parents.push(document.getElementById(parentId));
+                  parentId = dependentFields.find(parent => parent.id === parentId)?.enabledBy;
+                }
+                const updateEnabled = () => element.disabled = field.readonly || parents.some(parent => !parent.checked);
+                parents.forEach(parent => parent.addEventListener('change', updateEnabled));
+                updateEnabled();
+                element.closest('vscode-form-group').style.marginInlineStart = (parents.length * 1.5) + 'em';
+              }
               var currentTree;
               ${trees.map(tree => /* javascript */`
                 currentTree = document.getElementById('${tree.id}');
@@ -490,6 +506,14 @@ export class CustomUI extends CustomHTML {
             // Convert checkboxes value to actual boolean
             checkboxes.forEach(checkbox => data[checkbox] = (data[checkbox] === 'on'));
 
+            // Disabled subsettings are omitted by FormData; retain their selections.
+            for (const field of dependentFields) {
+              const element = document.getElementById(field.id);
+              if (element.disabled) {
+                data[field.id] = field.type === 'checkbox' ? element.checked : element.value;
+              }
+            }
+
             vscode.postMessage({ type: 'submit', data });
           }
         };
@@ -554,6 +578,7 @@ export class Field {
   public tableRows?: TableRow[];
   public default?: string;
   public readonly?: boolean;
+  public enabledBy?: string;
   public rows?: number;
 
   public minlength?: number;

@@ -25,10 +25,107 @@
           "default": true,
           "description": "Automatically delete temporary objects from the temporary library on startup."
         },
+        "showMemberOperationStatus": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show loading, saving, completion, and errors for source members in the status bar."
+        },
         "sourceFileCCSID": {
           "type": "string",
           "default": "*FILE",
           "description": "The CCSID of source files on your system. You should only change this setting from `*FILE` if you have a source file that is 65535 - otherwise use `*FILE`. Note that this config is used to fetch all members. If you have any source files using 65535, you have bigger problems."
+        },
+        "ccsidConversionReadEnabled": {
+          "type": "boolean",
+          "description": "Use the selected intermediate CCSID when reading matching source members unless JDBC BiDi handles that operation directly. Applies with or without Source Dates. Defaults to the previous automatic conversion choice when unset."
+        },
+        "ccsidConversionSaveEnabled": {
+          "type": "boolean",
+          "description": "Use the selected intermediate CCSID when saving matching source members unless JDBC BiDi handles that operation directly. Applies with or without Source Dates. Defaults to the previous automatic conversion choice when unset."
+        },
+        "archiveRestoreBidiEnabled": {
+          "type": "boolean",
+          "description": "Enable separate JDBC BiDi conversion for archive restore, independently of Source Dates. Initially inherits the normal source setting. Restored mixed-direction text may look different in VS Code and a 5250 emulator; check brackets, punctuation and signed numbers. Only Hebrew has been tested."
+        },
+        "archiveRestoreBidiStringType": {
+          "type": "string",
+          "enum": [
+            "4",
+            "5",
+            "6",
+            "7",
+            "8",
+            "9",
+            "10",
+            "11"
+          ],
+          "enumDescriptions": [
+            "Visual LTR",
+            "Logical LTR",
+            "Logical RTL",
+            "Visual, contextual LTR",
+            "Visual RTL",
+            "Visual RTL with punctuation mirroring",
+            "Logical, contextual LTR",
+            "Logical, contextual RTL"
+          ],
+          "description": "JDBC BiDi string type used only for archive restore. Initially inherits the normal source setting."
+        },
+        "archiveRestoreBidiImplicitReordering": {
+          "type": "boolean",
+          "description": "Use implicit reordering during archive restore. Initially inherits the normal source setting."
+        },
+        "archiveRestoreBidiNumericOrdering": {
+          "type": "boolean",
+          "description": "Use numeric ordering during archive restore. Initially inherits the normal source setting."
+        },
+        "archiveRestoreBidiWordBreak": {
+          "type": "boolean",
+          "description": "Experimental: enable whitespace boundaries for archive restore BiDi conversion using a temporary Java helper in a dedicated SSH Mapepire process. May improve bracket grouping but change how signed numbers appear compared with VS Code. Check the result in your emulator. Initially inherits the source word break setting."
+        },
+        "sourceBidiEnabled": {
+          "type": "boolean",
+          "default": false,
+          "description": "Enable JDBC BiDi conversion for source reads with Source Dates enabled and Mapepire source member saves. Mixed-direction text may look different in VS Code and a 5250 emulator; conversion can be ambiguous and the selected options affect the result. Only Hebrew has been tested."
+        },
+        "sourceBidiStringType": {
+          "type": "string",
+          "default": "5",
+          "enum": [
+            "4",
+            "5",
+            "6",
+            "7",
+            "8",
+            "9",
+            "10",
+            "11"
+          ],
+          "enumDescriptions": [
+            "Visual LTR",
+            "Logical LTR",
+            "Logical RTL",
+            "Visual, contextual LTR",
+            "Visual RTL",
+            "Visual RTL with punctuation mirroring",
+            "Logical, contextual LTR",
+            "Logical, contextual RTL"
+          ],
+          "description": "JDBC BiDi string type. Applies when JDBC BiDi support is enabled."
+        },
+        "sourceBidiImplicitReordering": {
+          "type": "boolean",
+          "default": true,
+          "description": "Use implicit reordering during JDBC BiDi conversion. Applies when JDBC BiDi support is enabled."
+        },
+        "sourceBidiNumericOrdering": {
+          "type": "boolean",
+          "default": true,
+          "description": "Use numeric ordering during JDBC BiDi conversion. Applies when JDBC BiDi support is enabled."
+        },
+        "sourceBidiWordBreak": {
+          "type": "boolean",
+          "description": "Experimental: make whitespace follow the base direction during JDBC BiDi conversion. May improve bracket grouping but change how signed numbers appear compared with VS Code. Check the result in your emulator. Uses a temporary Java helper in a dedicated SSH Mapepire process. Disabled by default."
         },
         "autoConvertIFSccsid": {
           "type": "boolean",
@@ -48,6 +145,33 @@
           "type": "boolean",
           "default": true,
           "description": "When enabled, Code for IBM i will retain/update source dates of members when editing source members. Requires SQL to be enabled for this feature to work. If this config is changed, you must reconnect to the system."
+        },
+        "useMapepireForSourceMemberSaves": {
+          "type": "boolean",
+          "default": false,
+          "description": "When enabled, source member saves with source dates use a Mapepire SQL save flow with QTEMP staging plus alias-based SQL INSERT (instead of RUNSQLSTM temp scripts)."
+        },
+        "mapepireSaveBufferSize": {
+          "type": "number",
+          "default": 500,
+          "minimum": 1,
+          "description": "Number of rows staged per Mapepire SQL batch when saving source members. (500 or more recommended)."
+        },
+        "sourceMemberSaveArchiveEnabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "When enabled, a local archive snapshot of the previous member content is saved before source-date writes."
+        },
+        "sourceMemberSaveArchivePath": {
+          "type": "string",
+          "default": "~/.code-for-ibmi/source-archive",
+          "description": "Local filesystem path where source member archive snapshots are written. Relative paths are resolved from the first workspace folder."
+        },
+        "sourceMemberSaveArchiveMaxFiles": {
+          "type": "number",
+          "default": 25,
+          "minimum": 1,
+          "description": "Maximum number of snapshots retained per member in the local source archive."
         },
         "setDeviceNameFor5250": {
           "type": "boolean",
