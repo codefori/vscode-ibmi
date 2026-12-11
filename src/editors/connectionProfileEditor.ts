@@ -26,6 +26,7 @@ export function editConnectionProfile(profile: ConnectionProfile, doAfterSave?: 
   const config = instance.getConnection()?.getConfig();
   const objectFilters = (activeProfile && config ? config : profile).objectFilters;
   const ifsShortcuts = (activeProfile && config ? config : profile).ifsShortcuts;
+  const ifsShortcutPatterns = (activeProfile && config ? config : profile).ifsShortcutPatterns;
   const customVariables = (activeProfile && config ? config : profile).customVariables;
 
   const editor = new CustomEditor<ConnectionProfileData>(`${profile.name}.profile`, data => save(profile, data).then(doAfterSave), () => editedProfiles.delete(profile.name))
@@ -56,8 +57,8 @@ export function editConnectionProfile(profile: ConnectionProfile, doAfterSave?: 
     .addHeading(l10n.t("IFS shortcuts"), 3);
 
   if (ifsShortcuts.length) {
-    const ifsColumns: TableColumn[] = [{ label: l10n.t(`Shortcut`) }];
-    const ifsRows: TableRow[] = ifsShortcuts.map(shortcut => ({ cells: [VscodeTools.escapeHtml(shortcut)] }));
+    const ifsColumns: TableColumn[] = [{ label: l10n.t(`Shortcut`) }, { label: l10n.t(`Filename pattern`) }];
+    const ifsRows: TableRow[] = ifsShortcuts.map(shortcut => ({ cells: [VscodeTools.escapeHtml(shortcut), VscodeTools.escapeHtml(ifsShortcutPatterns?.[shortcut] || ``)] }));
     editor.addTable(`ifsShortcuts`, ``, ifsColumns, ifsRows);
   } else {
     editor.addParagraph(l10n.t("None"));
