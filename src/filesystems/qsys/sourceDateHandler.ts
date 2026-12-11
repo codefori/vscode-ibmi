@@ -22,7 +22,9 @@ const annotationDecoration = vscode.window.createTextEditorDecorationType({
 
 const diffOptions = {
   shouldPostProcessCharChanges: false,
-  shouldIgnoreTrimWhitespace: true,
+  // Leading blanks are significant in source members (e.g. fixed-format RPG columns).
+  // Trailing blanks are not, and are trimmed from both sides before diffing.
+  shouldIgnoreTrimWhitespace: false,
   shouldMakePrettyDiff: false,
   shouldComputeCharChanges: false,
   maxComputationTime: 1000
@@ -412,7 +414,8 @@ export class SourceDateHandler {
     const newDates = this.baseDates.get(alias)?.slice() || [];
     const oldSource = this.baseSource.get(alias);
 
-    const diffComputer = new DiffComputer(oldSource?.split(`\n`) || [], body.split(`\n`), diffOptions);
+    const toLines = (source: string) => source.split(`\n`).map(line => line.trimEnd());
+    const diffComputer = new DiffComputer(oldSource !== undefined ? toLines(oldSource) : [], toLines(body), diffOptions);
     const diff = diffComputer.computeDiff();
 
     const currentDate = currentStamp();

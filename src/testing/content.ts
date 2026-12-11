@@ -4,7 +4,35 @@ import util, { TextDecoder } from 'util';
 import { Uri, workspace } from "vscode";
 import { TestSuite } from ".";
 import { getMemberUri } from "../filesystems/qsys/QSysFs";
+import { SourceDateHandler } from "../filesystems/qsys/sourceDateHandler";
 import { instance } from "../instantiate";
+
+const OLD_DATE = `200101`;
+
+function todayStamp() {
+  const today = new Date();
+  return [
+    String(today.getFullYear()).substring(2),
+    String(today.getMonth() + 1).padStart(2, `0`),
+    String(today.getDate()).padStart(2, `0`),
+  ].join(``);
+}
+
+/**
+ * Runs SourceDateHandler.calcNewSourceDates on a member whose base source is `baseSource`,
+ * with every line dated OLD_DATE, and returns the dates computed for `body`.
+ */
+function calcDates(baseSource: string, body: string) {
+  const alias = `SRCDATE_TEST`;
+  // Object.create skips the constructor: a real handler already exists and registers
+  // commands and listeners, so a second one cannot be constructed.
+  const handler = Object.create(SourceDateHandler.prototype) as SourceDateHandler;
+  Object.assign(handler, {
+    baseDates: new Map([[alias, baseSource.split(`\n`).map(() => OLD_DATE)]]),
+    baseSource: new Map([[alias, baseSource]]),
+  });
+  return handler.calcNewSourceDates(alias, body);
+}
 
 export const ContentSuite: TestSuite = {
   name: `Content FileSystem API tests`,
@@ -96,6 +124,41 @@ export const ContentSuite: TestSuite = {
 
         assert.strictEqual(fileContent, lines);
 
+      }
+    },
+
+    {
+      name: `Source dates: leading blank change dates the line`, test: async () => {
+        // Taken before the call, so a run across midnight cannot fail
+        const today = todayStamp();
+        const dates = calcDates(
+          [`     C   A   ADD   B`, `     C   X   ADD   Y`, `     C   Z   ADD   W`].join(`\n`),
+          [`     C   A   ADD   B`, `      C   X   ADD   Y`, `     C   Z   ADD   W`].join(`\n`)
+        );
+
+        assert.deepStrictEqual(dates, [OLD_DATE, today, OLD_DATE]);
+      }
+    },
+
+    {
+      name: `Source dates: trailing blank change does not date the line`, test: async () => {
+        const dates = calcDates(
+          [`line one`, `line two`, `line three`].join(`\n`),
+          [`line one`, `line two    `, `line three`].join(`\n`)
+        );
+
+        assert.deepStrictEqual(dates, [OLD_DATE, OLD_DATE, OLD_DATE]);
+      }
+    },
+
+    {
+      name: `Source dates: CRLF line ends do not date unchanged lines`, test: async () => {
+        const dates = calcDates(
+          [`line one`, `line two`, `line three`].join(`\n`),
+          [`line one`, `line two`, `line three`].join(`\r\n`)
+        );
+
+        assert.deepStrictEqual(dates, [OLD_DATE, OLD_DATE, OLD_DATE]);
       }
     },
   ]
