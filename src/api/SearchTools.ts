@@ -28,16 +28,16 @@ export namespace SearchTools {
       const pfgrep = connection.remoteFeatures.pfgrep;
 
       if (typeof members === `string`) {
-        memberFilter = connection.upperCaseName(
+        memberFilter = quoteGlob(connection.upperCaseName(
           connection.sysNameInAmerican(`${members}.MBR`)
-        );
+        ));
       } else
         if (Array.isArray(members)) {
           if (members.length > connection.maximumArgsLength) {
             detailedMembers = members;
             memberFilter = "*.MBR";
           } else {
-            memberFilter = members.map(member => `${member.name}.MBR`).join(` `);
+            memberFilter = members.map(member => quoteGlob(connection.sysNameInAmerican(`${member.name}.MBR`))).join(` `);
           }
         }
 
@@ -50,16 +50,15 @@ export namespace SearchTools {
         // pfgrep vs. qshell grep difference: uses -r for recursion instead of -R
         // (GNU/BSD grep treat them the same); we don't use recursion yet though...
         // older versions before 0.4 need -t to trim whitespace, 0.4 inverts the flag
-        const command = `${pfgrep} -insHr -F "${sanitizeSearchTerm(searchTerm)}" ${memberFilter}`;
+        const command = `${pfgrep} -insHr -F ${singleQuote(searchTerm)} ${memberFilter}`;
         result = await connection.sendCommand({
           command: command,
           directory: connection.sysNameInAmerican(`${asp ? `/${asp}` : ``}/QSYS.LIB/${library}.LIB/${sourceFile}.FILE`)
         });
       } else {
-        //create a symlink of qsh named grep so we can invoke grep and use " and ' in the search term
-        //(why use a symlink: https://kadler.io/blog/2018-05-29-calling-qsh-utilities-from-pase/#diving-under-the-hood)
-        const grep = `${config.tempDir}/grep`;
-        const command = `ln -sf /QOpenSys/usr/bin/qsh ${grep} && ${grep} -insHR -F "${sanitizeSearchTerm(searchTerm)}" ${memberFilter}`;
+        // QShell must expand the glob: passing the expanded member list from PASE makes qsh abort (#3562)
+        const script = `/usr/bin/grep -insHR -F ${singleQuote(searchTerm)} ${memberFilter}`;
+        const command = `/QOpenSys/usr/bin/qsh -c ${singleQuote(script)}`;
         result = await connection.sendCommand({
           command: command,
           directory: connection.sysNameInAmerican(`${asp ? `/${asp}` : ``}/QSYS.LIB/${library}.LIB/${sourceFile}.FILE`)
@@ -212,8 +211,13 @@ export namespace SearchTools {
     return results;
   }
 
-  function sanitizeSearchTerm(searchTerm: string): string {
-    return searchTerm.replaceAll(/\\|\$|"/g, c => `\\${c}`);
+  function singleQuote(value: string): string {
+    return `'${value.replaceAll(`'`, `'\\''`)}'`;
+  }
+
+  // $AB*.MBR -> '$AB'*'.MBR'
+  function quoteGlob(pattern: string): string {
+    return pattern.split(`*`).map(singleQuote).join(`*`);
   }
 
   function nthIndex(aString: string, pattern: string, n: number) {
