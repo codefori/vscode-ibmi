@@ -1,6 +1,6 @@
 
 import path, { posix } from 'path';
-import { create as tarCreate, t as tarT } from 'tar';
+import { createSync as tarCreate, listSync as tarList } from 'tar';
 import tmp from 'tmp';
 import vscode, { Uri } from 'vscode';
 import { ActionTools } from '../../api/actions';
@@ -243,7 +243,7 @@ export namespace Deployment {
       const toSend = files.map(file => path.relative(parameters.workspaceFolder.uri.fsPath, file.fsPath));
 
       progress?.report({ message: `creating deployment tarball for ${toSend.length} file(s)...` });
-      tarCreate({ cwd: parameters.workspaceFolder.uri.fsPath, sync: true, file: localTarball.name }, toSend);
+      tarCreate({ cwd: parameters.workspaceFolder.uri.fsPath, file: localTarball.name, portable: process.platform === 'win32' }, toSend);
       deploymentLog.appendLine(`Created deployment tarball ${localTarball.name}`);
 
       progress?.report({ message: `sending deployment tarball...` });
@@ -258,7 +258,7 @@ export namespace Deployment {
       }
 
       const entries: string[] = [];
-      tarT({ sync: true, file: localTarball.name, onentry: entry => entries.push(entry.path) });
+      tarList({ file: localTarball.name, onentry: entry => entries.push(entry.path) });
       deploymentLog.appendLine(`${entries.length} file(s) uploaded to ${parameters.remotePath}`);
       entries.sort().map(e => `\t${e}`).forEach(deploymentLog.appendLine);
 
