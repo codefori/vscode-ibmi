@@ -88,6 +88,9 @@ export async function loadAllofExtension(context: vscode.ExtensionContext) {
   );
 
   instance.subscribe(context, 'connected', 'Load status bars', onConnected);
+  instance.subscribe(context, 'connected', 'Check terminal scrollback', () => {
+    Terminal.checkScrollback().catch(console.error);
+  });
   instance.subscribe(context, 'disconnected', 'Unload status bars', onDisconnected);
 
   context.subscriptions.push(

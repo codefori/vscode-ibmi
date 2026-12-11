@@ -1,6 +1,7 @@
 import assert from "assert";
 import vscode from "vscode";
 import { TestSuite } from ".";
+import IBMi from "../api/IBMi";
 import { instance } from "../instantiate";
 
 export const StorageSuite: TestSuite = {
@@ -35,6 +36,27 @@ export const StorageSuite: TestSuite = {
         }
         else{
           throw Error("Cannot run test: no storage")
+        }
+      }
+    },
+    {
+      name: "Global message shown tracking", test: async () => {
+        const testMessageId = `testGlobalMessageShown`;
+        try {
+          await IBMi.GlobalStorage.unmarkMessageAsShown(testMessageId);
+          assert.strictEqual(IBMi.GlobalStorage.hasMessageBeenShown(testMessageId), false, "Message should not be marked as shown initially");
+
+          await IBMi.GlobalStorage.markMessageAsShown(testMessageId);
+          assert.strictEqual(IBMi.GlobalStorage.hasMessageBeenShown(testMessageId), true, "Message should be marked as shown");
+
+          await IBMi.GlobalStorage.markMessageAsShown(testMessageId);
+          assert.strictEqual(IBMi.GlobalStorage.hasMessageBeenShown(testMessageId), true, "Message should remain marked as shown");
+
+          await IBMi.GlobalStorage.unmarkMessageAsShown(testMessageId);
+          assert.strictEqual(IBMi.GlobalStorage.hasMessageBeenShown(testMessageId), false, "Message should be unmarked after unmarkMessageAsShown");
+        }
+        finally {
+          await IBMi.GlobalStorage.unmarkMessageAsShown(testMessageId);
         }
       }
     }
