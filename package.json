@@ -182,6 +182,15 @@
 								"default": [],
 								"description": "List of directories shown in IFS Browser"
 							},
+							"ifsShortcutPatterns": {
+								"type": "object",
+								"additionalProperties": {
+									"type": "string",
+									"title": "Filename pattern"
+								},
+								"default": {},
+								"description": "Comma-separated filename patterns (e.g. *.rpgle, *.sqlrpgle) limiting the files shown under an IFS shortcut, keyed by shortcut path"
+							},
 							"autoSortIFSShortcuts": {
 								"type": "boolean",
 								"default": false,
@@ -1642,6 +1651,13 @@
 				"icon": "$(remove)"
 			},
 			{
+				"command": "code-for-ibmi.setIFSShortcutPattern",
+				"enablement": "code-for-ibmi:connected",
+				"title": "Set Filename Pattern...",
+				"category": "IBM i",
+				"icon": "$(filter)"
+			},
+			{
 				"command": "code-for-ibmi.sortIFSShortcuts",
 				"enablement": "code-for-ibmi:connected",
 				"title": "Sort Shortcuts",
@@ -2781,6 +2797,10 @@
 					"when": "never"
 				},
 				{
+					"command": "code-for-ibmi.setIFSShortcutPattern",
+					"when": "never"
+				},
+				{
 					"command": "code-for-ibmi.setCurrentLibrary",
 					"when": "never"
 				},
@@ -3541,6 +3561,11 @@
 				{
 					"command": "code-for-ibmi.removeIFSShortcut",
 					"when": "view == ifsBrowser && viewItem =~ /^shortcut.*$/",
+					"group": "3_ifsStuff@2"
+				},
+				{
+					"command": "code-for-ibmi.setIFSShortcutPattern",
+					"when": "view == ifsBrowser && !listMultiSelection && viewItem =~ /^shortcut.*$/",
 					"group": "3_ifsStuff@2"
 				},
 				{
