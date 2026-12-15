@@ -1,5 +1,5 @@
 import { existsSync } from "fs";
-import vscode from "vscode";
+import vscode, { l10n } from "vscode";
 import { CCSIDS } from "../../api/CCSIDs";
 import IBMi, { CLIENT_ONLY_SETTINGS } from "../../api/IBMi";
 import { Tools } from "../../api/Tools";
@@ -118,6 +118,7 @@ export class SettingsUI {
           .addHorizontalRule()
           .addHeading("SSH client (single mode)", 3)
           .addSelect(`mapepireJavaVersion`, `Mapepire Java Runtime`, ["default", "8", "11", "17", "21"].map((value, index) => ({ text: index ? `Java ${value}` : 'Default', value, description: index ? `Java ${value}` : 'Default', selected: value === config.mapepireJavaVersion })), "The Java version used to run Mapepire; it must be installed and available on the LPAR.")
+          .addInput(`mapepireTimeout`, l10n.t(`Startup Timeout (in milliseconds)`), l10n.t(`How long to wait for Mapepire to start and connect.`), { inputType: "number", min: 1, default: "10000" })
           .addHorizontalRule()
           .addHeading("WebSocket client", 3)
           .addCheckbox(`mapepireUseServer`, `Connect to remote Mapepire Server`, `When enabled, Code for IBM i will connect over a secure WebSocket to a remote Mapepire server already running on the target IBM i instead uploading and running Mapepire in an SSH channel.`, config.mapepireUseServer)
