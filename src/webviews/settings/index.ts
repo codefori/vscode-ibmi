@@ -387,6 +387,9 @@ export class SettingsUI {
                       case `statusBarColor`:
                         data[key] = VscodeTools.parseStatusBarColor(String(data[key])) || ``;
                         break;
+                      case 'mapepireServerPort':
+                      case 'mapepireTimeout':
+                        data[key] = Number(data[key]);
                     }
                   }
 
