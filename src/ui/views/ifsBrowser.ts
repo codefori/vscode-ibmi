@@ -205,6 +205,8 @@ class IFSDirectoryItem extends IFSItem {
     this.contextValue = `directory${protectedDir ? `_protected` : ``}`;
     this.iconPath = protectedDir ? new vscode.ThemeIcon("lock-small") :
       file.symlink !== undefined ? new vscode.ThemeIcon("file-symlink-directory") : vscode.ThemeIcon.Folder;
+    // Lets file decoration providers (e.g. Git extensions) decorate directories and propagate decorations from their children
+    this.resourceUri = vscode.Uri.parse(this.path).with({ scheme: `streamfile` });
   }
 
   async getChildren(): Promise<BrowserItem[]> {
@@ -346,12 +348,9 @@ class IFSBrowserDragAndDrop implements vscode.TreeDragAndDropController<IFSItem>
         for (const uri of uris) {
           const member = connection.parserMemberPath(uri.path);
           const command: string = `QSYS/CPYTOSTMF FROMMBR('${Tools.qualifyPath(member.library, member.file, member.name, member.asp)}') TOSTMF('${toDirectory.path}/${member.basename.toLocaleLowerCase()}') STMFCCSID(1208) ENDLINFMT(*LF)`;
-          const result = await connection.runCommand({
-            command: command,
-            noLibList: true
-          });
-          if (result.code !== 0) {
-            throw (l10n.t(`Error copying member(s) to {0}: {1}`, toDirectory.path, result!.stderr));
+          const result = await connection.runCL(command);
+          if (!result.success) {
+            throw (l10n.t(`Error copying member(s) to {0}: {1}`, toDirectory.path, result.error ?? l10n.t("unkown error")));
           }
         };
 
@@ -1346,8 +1345,10 @@ export class ShortcutDecorationProvider implements FileDecorationProvider {
   private readonly _onDidChangeFileDecorations = new vscode.EventEmitter<vscode.Uri | vscode.Uri[] | undefined>();
   readonly onDidChangeFileDecorations = this._onDidChangeFileDecorations.event;
 
+  private missingShortcuts?: Promise<string[]>;
+
   async provideFileDecoration(uri: Uri, token: CancellationToken) {
-    if (uri.scheme === 'shortcut' && !await instance.getConnection()?.getContent().isDirectory(uri.path)) {
+    if (uri.scheme === 'shortcut' && (await (this.missingShortcuts ??= this.findMissingShortcuts())).includes(uri.path)) {
       return {
         badge: '⚠',
         color: new ThemeColor('errorForeground'),
@@ -1356,7 +1357,16 @@ export class ShortcutDecorationProvider implements FileDecorationProvider {
     }
   }
 
+  /** Checks all the shortcuts at once, in a single command: one command per shortcut opens more SSH channels than the server allows */
+  private async findMissingShortcuts() {
+    const connection = instance.getConnection();
+    const shortcuts = connection?.getConfig().ifsShortcuts || [];
+    const directories = await connection?.getContent().isDirectory(shortcuts) || [];
+    return shortcuts.filter((_, index) => !directories[index]);
+  }
+
   refresh(uri?: vscode.Uri | vscode.Uri[]) {
+    this.missingShortcuts = undefined;
     this._onDidChangeFileDecorations.fire(uri);
   }
 }

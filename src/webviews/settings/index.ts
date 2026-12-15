@@ -1,7 +1,6 @@
 import { existsSync } from "fs";
-import vscode, { window } from "vscode";
+import vscode from "vscode";
 import { CCSIDS } from "../../api/CCSIDs";
-import { extensionComponentRegistry } from "../../api/components/manager";
 import IBMi, { CLIENT_ONLY_SETTINGS } from "../../api/IBMi";
 import { Tools } from "../../api/Tools";
 import { deleteStoredPassphrase, deleteStoredPassword, getStoredPassphrase, getStoredPassword, setStoredPassphrase, setStoredPassword } from "../../config/passwords";
@@ -308,30 +307,6 @@ export class SettingsUI {
 
         setFieldsReadOnly(debuggerTab);
 
-        const componentsTab = new Section();
-        if (connection) {
-          const states = connection.getComponentManager().getComponentStates();
-          componentsTab.addParagraph(`The following extensions contribute these components:`);
-          extensionComponentRegistry.getComponents().forEach((components, extensionId) => {
-            const extension = vscode.extensions.getExtension(extensionId);
-            componentsTab.addParagraph(`<p>
-              <h3 style="padding-bottom: 1em;">${extension?.packageJSON.displayName || extension?.id || "Unnamed extension"}</h3>
-              <ul>
-              ${components.map(component => `<li>${component?.getIdentification().name} (version ${component?.getIdentification().version}): ${states.find(c => c.id.name === component.getIdentification().name)?.state.status} (${component.getIdentification().userManaged ? `optional` : `required`})</li>`).join(``)}
-              </ul>
-              </p>`);
-          });
-
-          const userInstallableComponents = states.filter(c => c.id.userManaged && c.state.status !== `Installed`);
-          if (userInstallableComponents.length) {
-            componentsTab.addButtons({ id: `installComponent`, label: `Install component` })
-          }
-        } else {
-          componentsTab.addParagraph('Connect to the server to see these settings.');
-        }
-
-        setFieldsReadOnly(componentsTab);
-
         const tabs: ComplexTab[] = [
           { label: `Mapepire`, fields: mapepireTab.fields },
           { label: `Features`, fields: featuresTab.fields },
@@ -339,7 +314,6 @@ export class SettingsUI {
           { label: `Terminals`, fields: terminalsTab.fields },
           { label: `Debugger`, fields: debuggerTab.fields },
           { label: `Temporary Data`, fields: tempDataTab.fields },
-          { label: `Components`, fields: componentsTab.fields },
         ];
 
         const ui = new CustomUI();
@@ -382,12 +356,6 @@ export class SettingsUI {
 
                 case `clearAllowedExts`:
                   instance.getStorage()?.revokeAllExtensionAuthorisations();
-                  break;
-
-                case `installComponent`:
-                  if (connection) {
-                    installComponentsQuickPick(connection);
-                  }
                   break;
 
                 default:
@@ -564,38 +532,4 @@ export class SettingsUI {
       })
     )
   }
-}
-
-function installComponentsQuickPick(connection: IBMi) {
-  const components = connection.getComponentManager().getComponentStates();
-  const installable = components.filter(c => c.id.userManaged && c.state.status !== `Installed`);
-
-  if (installable.length === 0) {
-    return;
-  }
-
-  const withS = installable.length > 1 ? `s` : ``;
-  window.showQuickPick(installable.map(c => ({
-    label: c.id.name,
-    description: c.state.status,
-    id: c.id.name
-  })), {
-    title: `Install component${withS}`,
-    canPickMany: true,
-    placeHolder: `Select component${withS} to install`
-  }).then(async result => {
-    if (result) {
-      window.withProgress({ title: `Component${withS}`, location: vscode.ProgressLocation.Notification }, async (progress) => {
-        for (const item of result) {
-          progress.report({ message: `Installing ${item.label}...` });
-          try {
-            await connection.getComponentManager().installComponent(item.id);
-          } catch (e) {
-            // TODO: handle errors!
-          }
-        }
-      });
-    }
-  })
-
 }

@@ -3,7 +3,7 @@
 	"icon": "icon.png",
 	"displayName": "Code for IBM i",
 	"description": "Maintain your RPGLE, CL, COBOL, C/CPP on IBM i right from Visual Studio Code.",
-	"version": "3.0.14-dev.0",
+	"version": "3.0.19-dev.0",
 	"keywords": [
 		"ibmi",
 		"rpgle",
@@ -1189,6 +1189,11 @@
 				"category": "IBM i"
 			},
 			{
+				"command": "code-for-ibmi.showComponents",
+				"title": "Show Components",
+				"category": "IBM i"
+			},
+			{
 				"command": "code-for-ibmi.showLoginSettings",
 				"title": "Login Settings",
 				"category": "IBM i"
@@ -1230,9 +1235,18 @@
 				"category": "IBM i"
 			},
 			{
-				"command": "code-for-ibmi.environment.connection.showJobLog",
-				"enablement": "code-for-ibmi:connected",
+				"command": "code-for-ibmi.environment.connection.sql.joblog",
 				"title": "Display SQL Job Log",
+				"category": "IBM i"
+			},
+			{
+				"command": "code-for-ibmi.environment.connection.cl.joblog",
+				"title": "Display CL Job Log",
+				"category": "IBM i"
+			},
+			{
+				"command": "code-for-ibmi.environment.connection.copy.jobid",
+				"title": "Copy Job Id",
 				"category": "IBM i"
 			},
 			{
@@ -2547,6 +2561,10 @@
 					"when": "code-for-ibmi:connected"
 				},
 				{
+					"command": "code-for-ibmi.showComponents",
+					"when": "code-for-ibmi:connected"
+				},
+				{
 					"command": "code-for-ibmi.showJobLog",
 					"when": "code-for-ibmi:connected"
 				},
@@ -3000,6 +3018,18 @@
 				},
 				{
 					"command": "code-for-ibmi.changePassword",
+					"when": "never"
+				},
+				{
+					"command": "code-for-ibmi.environment.connection.sql.joblog",
+					"when": "never"
+				},
+				{
+					"command": "code-for-ibmi.environment.connection.cl.joblog",
+					"when": "never"
+				},
+				{
+					"command": "code-for-ibmi.environment.connection.copy.jobid",
 					"when": "never"
 				}
 			],
@@ -3654,14 +3684,29 @@
 					"group": "00_connectionNodeAction01"
 				},
 				{
-					"command": "code-for-ibmi.environment.connection.showJobLog",
-					"when": "view === environmentView && viewItem === connectionNode",
-					"group": "01_connectionNodeAction01"
+					"command": "code-for-ibmi.environment.connection.cl.joblog",
+					"when": "view === environmentView && viewItem === connectionNode && code-for-ibmi:hasCLJob",
+					"group": "01_connectionNodeAction@01"
 				},
 				{
-					"command": "code-for-ibmi.environment.connection.showJobLog",
+					"command": "code-for-ibmi.environment.connection.sql.joblog",
+					"when": "view === environmentView && viewItem === connectionNode",
+					"group": "01_connectionNodeAction@02"
+				},
+				{
+					"command": "code-for-ibmi.environment.connection.sql.joblog",
 					"when": "view === environmentView && viewItem === connectionSqlJobItem",
 					"group": "00_connectionSqlJobItemAction01"
+				},
+				{
+					"command": "code-for-ibmi.environment.connection.cl.joblog",
+					"when": "view === environmentView && viewItem === connectionCLJobItem",
+					"group": "00_connectionCLJobItemAction01"
+				},
+				{
+					"command": "code-for-ibmi.environment.connection.copy.jobid",
+					"when": "view === environmentView && viewItem =~ /connection(CL|Sql)JobItem/",
+					"group": "01_connectionJobItemAction01"
 				},
 				{
 					"command": "code-for-ibmi.environment.variable.declare",
@@ -3756,7 +3801,7 @@
 		"lint": "eslint src/**/*.js --no-error-on-unmatched-pattern",
 		"pretest": "npm run lint",
 		"test": "vitest run",
-		"package": "vsce package --allow-package-all-secrets",
+		"package": "npx @vscode/vsce package --allow-package-all-secrets",
 		"vscode:prepublish": "webpack --mode production",
 		"webpack": "webpack --mode development",
 		"webpack-dev": "webpack --mode development --watch",
@@ -3765,13 +3810,13 @@
 	},
 	"devDependencies": {
 		"@types/adm-zip": "0.5.7",
+		"@types/async-lock": "^1.4.2",
 		"@types/node": "22.19.7",
 		"@types/ssh2": "^1.15.5",
 		"@types/tar": "6.1.13",
 		"@types/tmp": "0.2.5",
 		"@types/vscode": "^1.90.0",
 		"@types/ws": "^8.18.2",
-		"@vscode/vsce": "^3.9.1",
 		"esbuild": "0.28.2",
 		"esbuild-loader": "4.5.0",
 		"eslint": "^8.57.1",
@@ -3785,10 +3830,11 @@
 	},
 	"dependencies": {
 		"@ibm/ibmi-eventf-parser": "2.0.2",
-		"@ibm/mapepire-js": "1.0.1",
+		"@ibm/mapepire-js": "1.1.1",
 		"@vscode-elements/elements": "2.5.1",
 		"@vscode/codicons": "0.0.45",
 		"adm-zip": "0.6.1",
+		"async-lock": "^1.5.0",
 		"crc-32": "https://cdn.sheetjs.com/crc-32-latest/crc-32-latest.tgz",
 		"escape-string-regexp": "5.0.0",
 		"ignore": "7.0.5",
