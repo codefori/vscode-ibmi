@@ -244,7 +244,7 @@ export class SourceDateHandler {
       // Every visible editor showing this member (e.g. the same member split side by side, or an editor
       // that is visible while the focus is elsewhere) gets the same decorations.
       // Hidden editors are refreshed when they become visible again.
-      const editors = vscode.window.visibleTextEditors.filter(editor => editor.document.uri.toString() === document.uri.toString());
+      const editors = vscode.window.visibleTextEditors.filter(editor => editor.document.uri.fsPath === document.uri.fsPath);
       if (!editors.length) {
         return;
       }
