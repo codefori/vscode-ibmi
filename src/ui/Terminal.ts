@@ -40,14 +40,14 @@ export namespace Terminal {
   let terminalCount = 0;
 
   export const MINIMUM_SCROLLBACK = 10000;
-  const SCROLLBACK_PROMPT_MESSAGE_ID = `terminalScrollbackPrompt`;
 
   export async function checkScrollback() {
-    if (IBMi.GlobalStorage.hasMessageBeenShown(SCROLLBACK_PROMPT_MESSAGE_ID)) {
+    if (IBMi.connectionManager.get(`checkTerminalScrollback`) === false) {
       return;
     }
 
-    const currentScrollback = vscode.workspace.getConfiguration(`terminal.integrated`).get<number>(`scrollback`);
+    const terminalConfig = vscode.workspace.getConfiguration(`terminal.integrated`);
+    const currentScrollback = terminalConfig.get<number>(`scrollback`);
     if (typeof currentScrollback !== `number` || currentScrollback >= MINIMUM_SCROLLBACK) {
       return;
     }
@@ -56,17 +56,20 @@ export namespace Terminal {
     const dontAskAgain = vscode.l10n.t(`Don't ask again`);
 
     const choice = await vscode.window.showInformationMessage(
-      vscode.l10n.t(
-        `VS Code's terminal scrollback is currently {0} lines. Code for IBM i recommends at least {1} lines to prevent spooled files from being truncated. Would you like to update this setting?`,
-        currentScrollback,
-        MINIMUM_SCROLLBACK
-      ),
+      vscode.l10n.t(`Terminal scrollback is too low`),
+      {
+        modal: true,
+        detail: vscode.l10n.t(
+          `VS Code's terminal scrollback is currently {0} lines. Code for IBM i recommends at least {1} lines to prevent spooled files from being truncated. Would you like to update this setting?`,
+          currentScrollback,
+          MINIMUM_SCROLLBACK
+        )
+      },
       update,
       dontAskAgain
     );
 
     if (choice === update) {
-      const terminalConfig = vscode.workspace.getConfiguration(`terminal.integrated`);
       const target = terminalConfig.inspect<number>(`scrollback`)?.workspaceValue !== undefined
         ? vscode.ConfigurationTarget.Workspace
         : vscode.ConfigurationTarget.Global;
@@ -77,7 +80,12 @@ export namespace Terminal {
         vscode.window.showErrorMessage(vscode.l10n.t(`Failed to update terminal scrollback setting: {0}`, error?.message || String(error)));
       }
     } else if (choice === dontAskAgain) {
-      await IBMi.GlobalStorage.markMessageAsShown(SCROLLBACK_PROMPT_MESSAGE_ID);
+      const ibmiConfig = vscode.workspace.getConfiguration(`code-for-ibmi`);
+      if (ibmiConfig.inspect<boolean>(`checkTerminalScrollback`)?.workspaceValue !== undefined) {
+        await ibmiConfig.update(`checkTerminalScrollback`, false, vscode.ConfigurationTarget.Workspace);
+      } else {
+        await IBMi.connectionManager.set(`checkTerminalScrollback`, false);
+      }
     }
   }
 

@@ -70,6 +70,7 @@ export interface GlobalConfiguration {
   'debug.certificateDirectory': string;
   autoRefresh: boolean;
   safeDeleteMode: boolean;
+  checkTerminalScrollback: boolean;
   'ObjectBrowser.showNamesInLowercase': boolean;
   'ObjectBrowser.sortObjectsByName': boolean;
   'ObjectBrowser.filterDetails': FilterDetails;

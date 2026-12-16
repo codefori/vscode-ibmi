@@ -428,6 +428,7 @@
   "Successfully downloaded logs to {0}": "Successfully downloaded logs to {0}",
   "Switched to profile \"{0}\".": "Switched to profile \"{0}\".",
   "Symbolic link": "Symbolic link",
+  "Terminal scrollback is too low": "Terminal scrollback is too low",
   "Terminal scrollback updated to {0} lines.": "Terminal scrollback updated to {0} lines.",
   "Text": "Text",
   "Thanks for trying the Code for IBM i Sandbox!": "Thanks for trying the Code for IBM i Sandbox!",
