@@ -205,7 +205,7 @@ export namespace Deployment {
     const parts = line.split(',');
     return {
       path: parts[0],
-      md5: parts[1]      
+      md5: parts[1]
     };
   }
 
