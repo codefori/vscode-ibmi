@@ -202,10 +202,10 @@ export namespace Deployment {
   }
 
   export function toMD5Entry(line: string): MD5Entry {
-    const parts = line.split(/\s+/);
+    const parts = line.split(',');
     return {
-      md5: parts.shift()!,
-      path: parts.join(" ").trim().substring(2) //these path starts with ./
+      path: parts[0],
+      md5: parts[1]      
     };
   }
 

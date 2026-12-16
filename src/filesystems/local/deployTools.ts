@@ -102,7 +102,7 @@ export namespace DeployTools {
             methods.push({ method: "selected" as DeploymentMethod, label: l10n.t("Selected"), description: l10n.t("{0} file(s) this Action runs on, uploaded even if unchanged", count) });
           }
 
-          if (Deployment.getConnection().remoteFeatures.md5sum) {
+          if (Deployment.getConnection().remoteFeatures.openssl) {
             methods.push({ method: "compare" as DeploymentMethod, label: `Compare`, description: `Synchronizes using MD5 hash comparison` });
           }
 
@@ -296,7 +296,7 @@ export namespace DeployTools {
   }
 
   export async function getDeployCompareFiles(parameters: DeploymentParameters, progress?: vscode.Progress<{ message?: string }>): Promise<ServerFileChanges> {
-    if (Deployment.getConnection().remoteFeatures.md5sum) {
+    if (Deployment.getConnection().remoteFeatures.openssl) {
       const isEmpty = await Deployment.getContent().countFiles(parameters.remotePath) === 0;
       if (isEmpty) {
         Deployment.deploymentLog.appendLine("Remote directory is empty; switching to 'deploy all'");
@@ -308,7 +308,7 @@ export namespace DeployTools {
         progress?.report({ message: `creating remote MD5 hash list` });
         const md5sumOut = await Deployment.getConnection().sendCommand({
           directory: parameters.remotePath,
-          command: `find -type f -print0 | xargs -0 /QOpenSys/pkgs/bin/md5sum`
+          command: `find . -type f -exec ${Deployment.getConnection().remoteFeatures.openssl} dgst -md5 {} + | sed 's#^MD5(\\./\\(.*\\))= #\\1,#'`
         });
 
         const remoteMD5: Deployment.MD5Entry[] = md5sumOut.stdout.split(`\n`).map(line => Deployment.toMD5Entry(line.trim()));
@@ -342,7 +342,7 @@ export namespace DeployTools {
       }
     }
     else {
-      throw new Error("Cannot synchronize using MD5 comparison: 'md5sum' command not available on host.");
+      throw new Error("Cannot synchronize using MD5 comparison: 'openssl' command not available on host.");
     }
   }
 
