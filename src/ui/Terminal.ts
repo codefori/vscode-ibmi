@@ -39,6 +39,56 @@ export namespace Terminal {
 
   let terminalCount = 0;
 
+  export const MINIMUM_SCROLLBACK = 10000;
+
+  export async function checkScrollback() {
+    if (IBMi.connectionManager.get(`checkTerminalScrollback`) === false) {
+      return;
+    }
+
+    const terminalConfig = vscode.workspace.getConfiguration(`terminal.integrated`);
+    const currentScrollback = terminalConfig.get<number>(`scrollback`);
+    if (typeof currentScrollback !== `number` || currentScrollback >= MINIMUM_SCROLLBACK) {
+      return;
+    }
+
+    const update = vscode.l10n.t(`Update`);
+    const dontAskAgain = vscode.l10n.t(`Don't ask again`);
+
+    const choice = await vscode.window.showInformationMessage(
+      vscode.l10n.t(`Terminal scrollback is too low`),
+      {
+        modal: true,
+        detail: vscode.l10n.t(
+          `VS Code's terminal scrollback is currently {0} lines. Code for IBM i recommends at least {1} lines to prevent spooled files from being truncated. Would you like to update this setting?`,
+          currentScrollback,
+          MINIMUM_SCROLLBACK
+        )
+      },
+      update,
+      dontAskAgain
+    );
+
+    if (choice === update) {
+      const target = terminalConfig.inspect<number>(`scrollback`)?.workspaceValue !== undefined
+        ? vscode.ConfigurationTarget.Workspace
+        : vscode.ConfigurationTarget.Global;
+      try {
+        await terminalConfig.update(`scrollback`, MINIMUM_SCROLLBACK, target);
+        vscode.window.showInformationMessage(vscode.l10n.t(`Terminal scrollback updated to {0} lines.`, MINIMUM_SCROLLBACK));
+      } catch (error: any) {
+        vscode.window.showErrorMessage(vscode.l10n.t(`Failed to update terminal scrollback setting: {0}`, error?.message || String(error)));
+      }
+    } else if (choice === dontAskAgain) {
+      const ibmiConfig = vscode.workspace.getConfiguration(`code-for-ibmi`);
+      if (ibmiConfig.inspect<boolean>(`checkTerminalScrollback`)?.workspaceValue !== undefined) {
+        await ibmiConfig.update(`checkTerminalScrollback`, false, vscode.ConfigurationTarget.Workspace);
+      } else {
+        await IBMi.connectionManager.set(`checkTerminalScrollback`, false);
+      }
+    }
+  }
+
   function setHalted(state: boolean) {
     commands.executeCommand(`setContext`, `code-for-ibmi:term5250Halted`, state);
   }
