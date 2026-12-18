@@ -50,6 +50,7 @@ export class Mapepire implements IBMiComponent {
           ...createNodeSSHConnection(connection.client!),
           javaPath: getJavaPath(connection, options?.javaPath),
           privateInstallDir: this.installDirectory,
+          startupTimeout: config.mapepireTimeout
         },
         sshSingleTechnique: "tcp"
       }, jdbcOptions);
