@@ -1,6 +1,9 @@
 
 import Crypto from 'crypto';
 import { readFileSync } from "fs";
+import { mkdtemp, rm } from "fs/promises";
+import os from "os";
+import path from "path";
 import vscode, { MarkdownString } from "vscode";
 import IBMi from '../api/IBMi';
 import { Tools } from '../api/Tools';
@@ -273,6 +276,73 @@ export namespace VscodeTools {
     } catch (e) {
       return `Unknown`;
     }
+  }
+
+  /**
+   * Runs `download` against a `file:` URI the extension host can write to, and makes sure the result ends up in `target`.
+   * Save/open dialogs can return a URI on another file system (e.g. `vscode-local:` with "Show Local" in VS Code for the Web):
+   * node's fs and SFTP would then write on the extension host instead, so the download goes to a temporary folder
+   * and is copied to `target` through `vscode.workspace.fs`.
+   */
+  export async function downloadTo(target: vscode.Uri, isFolder: boolean, download: (localTarget: vscode.Uri) => Promise<unknown>) {
+    if (target.scheme === `file`) {
+      return download(target);
+    }
+
+    const tempFolder = vscode.Uri.file(await mkdtemp(path.join(os.tmpdir(), `code-for-ibmi-`)));
+    try {
+      if (isFolder) {
+        await download(tempFolder);
+        await copyFolderContent(tempFolder, target, { overwriteAll: false, skipAll: false });
+      }
+      else {
+        const localTarget = vscode.Uri.joinPath(tempFolder, path.posix.basename(target.path));
+        await download(localTarget);
+        // The save dialog already asked to replace an existing file
+        await writeLocalCopy(localTarget, target);
+      }
+    }
+    finally {
+      await rm(tempFolder.fsPath, { recursive: true, force: true });
+    }
+  }
+
+  /** Merges `source` into `target`, asking before replacing files: copying a folder with `overwrite` would delete the existing one first. */
+  async function copyFolderContent(source: vscode.Uri, target: vscode.Uri, answers: { overwriteAll: boolean, skipAll: boolean }) {
+    await vscode.workspace.fs.createDirectory(target);
+    for (const [name, type] of await vscode.workspace.fs.readDirectory(source)) {
+      const from = vscode.Uri.joinPath(source, name);
+      const to = vscode.Uri.joinPath(target, name);
+      if (type === vscode.FileType.Directory) {
+        await copyFolderContent(from, to, answers);
+        continue;
+      }
+
+      const exists = await vscode.workspace.fs.stat(to).then(() => true, () => false);
+      if (exists && !answers.overwriteAll) {
+        if (answers.skipAll) {
+          continue;
+        }
+        const overwrite = vscode.l10n.t(`Overwrite`);
+        const overwriteAll = vscode.l10n.t(`Overwrite all`);
+        const skipAll = vscode.l10n.t(`Skip all`);
+        const answer = await vscode.window.showWarningMessage(vscode.l10n.t(`{0} already exists.\nDo you want to replace it?`, name), { modal: true }, skipAll, overwrite, overwriteAll);
+        answers.overwriteAll = answer === overwriteAll;
+        answers.skipAll = answer === skipAll;
+        if (answer !== overwrite && answer !== overwriteAll) {
+          continue;
+        }
+      }
+      await writeLocalCopy(from, to);
+    }
+  }
+
+  /**
+   * Not `workspace.fs.copy`: with `overwrite` it deletes the target first, which needs a handle on the parent folder,
+   * and the browser save dialog only grants one on the file ("No file system handle registered").
+   */
+  async function writeLocalCopy(source: vscode.Uri, target: vscode.Uri) {
+    await vscode.workspace.fs.writeFile(target, await vscode.workspace.fs.readFile(source));
   }
 
   // These are exported to not break the API from 'the great re-write'.

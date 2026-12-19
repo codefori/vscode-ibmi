@@ -5,6 +5,7 @@ import IBMi from "../../api/IBMi";
 import { Tools } from "../../api/Tools";
 import { instance } from "../../instantiate";
 import { DefaultOpenMode, SearchHit, SearchHitLine, SearchResults, WithPath } from "../../typings";
+import { VscodeTools } from "../Tools";
 
 export function initializeSearchView(context: vscode.ExtensionContext) {
   const searchView = new SearchView();
@@ -102,32 +103,35 @@ async function downloadSearchHits(hits: SearchHit[]) {
       let done = 0;
       const errors: string[] = [];
 
-      for (const hit of uniqueHits) {
-        progress.report({
-          message: hit.path,
-          increment: 100 / uniqueHits.length
-        });
+      await VscodeTools.downloadTo(rootUriArray[0], true, async localURI => {
+        const rootPath = localURI.fsPath;
+        for (const hit of uniqueHits) {
+          progress.report({
+            message: hit.path,
+            increment: 100 / uniqueHits.length
+          });
 
-        try {
-          if (hit.path.startsWith(`/`)) {
-            const localFile = path.join(Tools.fixWindowsPath(rootPath), path.posix.basename(hit.path));
-            await contentApi.downloadFile(localFile, hit.path);
-          }
-          else {
-            const member = connection.parserMemberPath(hit.path);
-            const localDir = path.join(rootPath, member.library.toUpperCase(), member.file.toUpperCase());
-            const localFile = path.join(localDir, `${member.name.toUpperCase()}.${(member.extension || `MBR`).toUpperCase()}`);
-            fs.mkdirSync(localDir, { recursive: true });
-            const content = await contentApi.downloadMemberContent(member.library, member.file, member.name);
-            if (content !== undefined) {
-              fs.writeFileSync(localFile, content, `utf8`);
+          try {
+            if (hit.path.startsWith(`/`)) {
+              const localFile = path.join(Tools.fixWindowsPath(rootPath), path.posix.basename(hit.path));
+              await contentApi.downloadFile(localFile, hit.path);
             }
+            else {
+              const member = connection.parserMemberPath(hit.path);
+              const localDir = path.join(rootPath, member.library.toUpperCase(), member.file.toUpperCase());
+              const localFile = path.join(localDir, `${member.name.toUpperCase()}.${(member.extension || `MBR`).toUpperCase()}`);
+              fs.mkdirSync(localDir, { recursive: true });
+              const content = await contentApi.downloadMemberContent(member.library, member.file, member.name);
+              if (content !== undefined) {
+                fs.writeFileSync(localFile, content, `utf8`);
+              }
+            }
+            done++;
+          } catch (e: any) {
+            errors.push(`${hit.path}: ${String(e)}`);
           }
-          done++;
-        } catch (e: any) {
-          errors.push(`${hit.path}: ${String(e)}`);
         }
-      }
+      });
 
       if (errors.length > 0) {
         vscode.window.showWarningMessage(
