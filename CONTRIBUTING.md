@@ -94,4 +94,5 @@ Thanks so much to everyone [who has contributed](https://github.com/codefori/vsc
 * [@benetti-marco](https://github.com/benetti-marco)
 * [@kzeroa](https://github.com/kzeroa)
 * [@andreas-prouza](https://github.com/andreas-prouza)
+* [@mklimiuk](https://github.com/mklimiuk)
 * [@leszekczajka](https://github.com/leszekczajka)

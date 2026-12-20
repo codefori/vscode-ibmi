@@ -629,6 +629,11 @@
 					"default": false,
 					"description": "If enabled, PASE terminals will open in the editor area as tabs instead of panels."
 				},
+				"code-for-ibmi.checkTerminalScrollback": {
+					"type": "boolean",
+					"default": true,
+					"description": "On connect, suggest increasing terminal.integrated.scrollback when it is below 10000 lines, to prevent spooled files from being truncated."
+				},
 				"code-for-ibmi.autoReconnect": {
 					"type": "string",
 					"default": "ask",
