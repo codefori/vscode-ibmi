@@ -189,6 +189,7 @@
   "Failed to connect": "Failed to connect",
   "Failed to connect to {0} as {1}": "Failed to connect to {0} as {1}",
   "Failed to copy selection to {0}: {1}": "Failed to copy selection to {0}: {1}",
+  "Failed to disable the terminal scrollback check: {0}": "Failed to disable the terminal scrollback check: {0}",
   "Failed to download logs to {0}. {1}": "Failed to download logs to {0}. {1}",
   "Failed to downloaded logs to {0}": "Failed to downloaded logs to {0}",
   "Failed to get library list from command: {0}": "Failed to get library list from command: {0}",

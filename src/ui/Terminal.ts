@@ -80,11 +80,15 @@ export namespace Terminal {
         vscode.window.showErrorMessage(vscode.l10n.t(`Failed to update terminal scrollback setting: {0}`, error?.message || String(error)));
       }
     } else if (choice === dontAskAgain) {
-      const ibmiConfig = vscode.workspace.getConfiguration(`code-for-ibmi`);
-      if (ibmiConfig.inspect<boolean>(`checkTerminalScrollback`)?.workspaceValue !== undefined) {
-        await ibmiConfig.update(`checkTerminalScrollback`, false, vscode.ConfigurationTarget.Workspace);
-      } else {
-        await IBMi.connectionManager.set(`checkTerminalScrollback`, false);
+      try {
+        const ibmiConfig = vscode.workspace.getConfiguration(`code-for-ibmi`);
+        if (ibmiConfig.inspect<boolean>(`checkTerminalScrollback`)?.workspaceValue !== undefined) {
+          await ibmiConfig.update(`checkTerminalScrollback`, false, vscode.ConfigurationTarget.Workspace);
+        } else {
+          await IBMi.connectionManager.set(`checkTerminalScrollback`, false);
+        }
+      } catch (error: any) {
+        vscode.window.showErrorMessage(vscode.l10n.t(`Failed to disable the terminal scrollback check: {0}`, error?.message || String(error)));
       }
     }
   }
