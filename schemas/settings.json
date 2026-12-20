@@ -111,6 +111,11 @@
           ],
           "description": "The Java version used to run Mapepire."
         },
+        "mapepireTimeout": {
+          "type": "integer",
+          "default": 10000,
+          "description": "Startup Timeout (in milliseconds)."
+        },
         "mapepireUseServer": {
           "type": "boolean",
           "default": false,

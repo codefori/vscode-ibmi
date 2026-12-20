@@ -22,7 +22,9 @@ const annotationDecoration = vscode.window.createTextEditorDecorationType({
 
 const diffOptions = {
   shouldPostProcessCharChanges: false,
-  shouldIgnoreTrimWhitespace: true,
+  // Leading blanks are significant in source members (e.g. fixed-format RPG columns).
+  // Trailing blanks are not, and are trimmed from both sides before diffing.
+  shouldIgnoreTrimWhitespace: false,
   shouldMakePrettyDiff: false,
   shouldComputeCharChanges: false,
   maxComputationTime: 1000
@@ -75,6 +77,7 @@ export class SourceDateHandler {
     context.subscriptions.push(
       vscode.workspace.onDidChangeTextDocument(event => this.onDidChangeTextDocument(event)),
       vscode.window.onDidChangeActiveTextEditor((editor) => this.onDidChangeEditor(editor)),
+      vscode.window.onDidChangeVisibleTextEditors((editors) => this.onDidChangeVisibleEditors(editors)),
       vscode.workspace.onDidCloseTextDocument(event => this.onDidCloseDocument(event)),
       vscode.commands.registerCommand(`code-for-ibmi.toggleSourceDateGutter`, () => this.toggleSourceDateGutter()),
       vscode.commands.registerCommand(`code-for-ibmi.member.clearDateSearch`, () => this.clearDateSearch()),
@@ -136,6 +139,17 @@ export class SourceDateHandler {
   private onDidChangeEditor(editor?: vscode.TextEditor) {
     if (this.enabled && editor) {
       this._diffRefreshGutter(editor.document);
+    }
+  }
+
+  /**
+   * Redraws the gutter of members that become visible (e.g. after un-maximizing an editor group),
+   * since they may have been changed while hidden.
+   */
+  private onDidChangeVisibleEditors(editors: readonly vscode.TextEditor[]) {
+    if (this.enabled) {
+      const documents = new Set(editors.map(editor => editor.document).filter(document => document.uri.scheme === `member`));
+      documents.forEach(document => this._diffRefreshGutter(document));
     }
   }
 
@@ -227,6 +241,14 @@ export class SourceDateHandler {
   private _diffRefreshGutter(document: vscode.TextDocument) {
     const connection = instance.getConnection();
     if (connection && document.uri.scheme === `member`) {
+      // Every visible editor showing this member (e.g. the same member split side by side, or an editor
+      // that is visible while the focus is elsewhere) gets the same decorations.
+      // Hidden editors are refreshed when they become visible again.
+      const editors = vscode.window.visibleTextEditors.filter(editor => editor.document.uri.fsPath === document.uri.fsPath);
+      if (!editors.length) {
+        return;
+      }
+
       const config = connection.getConfig();
       const alias = getAliasName(document.uri);
 
@@ -262,11 +284,7 @@ export class SourceDateHandler {
             });
           }
 
-          const activeEditor = vscode.window.activeTextEditor;
-          if (activeEditor && activeEditor.document.uri.fsPath === document.uri.fsPath) {
-            activeEditor.setDecorations(annotationDecoration, lineGutters);
-            activeEditor.setDecorations(lineDecor, []);
-          }
+          applyDecorations(editors, lineGutters, []);
 
         } else if (sourceDates) {
           const dates = document.isDirty ? this.calcNewSourceDates(alias, document.getText()) : sourceDates;
@@ -322,18 +340,10 @@ export class SourceDateHandler {
             }
           }
 
-          const activeEditor = vscode.window.activeTextEditor;
-          if (activeEditor && activeEditor.document.uri.fsPath === document.uri.fsPath) {
-            activeEditor.setDecorations(annotationDecoration, lineGutters);
-            activeEditor.setDecorations(lineDecor, changedLined);
-          }
+          applyDecorations(editors, lineGutters, changedLined);
         }
       } else {
-        const activeEditor = vscode.window.activeTextEditor;
-        if (activeEditor && activeEditor.document.uri.fsPath === document.uri.fsPath) {
-          activeEditor.setDecorations(annotationDecoration, []);
-          activeEditor.setDecorations(lineDecor, []);
-        }
+        applyDecorations(editors, [], []);
       }
     }
   }
@@ -412,7 +422,8 @@ export class SourceDateHandler {
     const newDates = this.baseDates.get(alias)?.slice() || [];
     const oldSource = this.baseSource.get(alias);
 
-    const diffComputer = new DiffComputer(oldSource?.split(`\n`) || [], body.split(`\n`), diffOptions);
+    const toLines = (source: string) => source.split(`\n`).map(line => line.trimEnd());
+    const diffComputer = new DiffComputer(oldSource !== undefined ? toLines(oldSource) : [], toLines(body), diffOptions);
     const diff = diffComputer.computeDiff();
 
     const currentDate = currentStamp();
@@ -591,6 +602,13 @@ export class SourceDateHandler {
       connection!.getConfig().sourceDateGutter = true;
       this._diffRefreshGutter(editor.document);
     }
+  }
+}
+
+function applyDecorations(editors: vscode.TextEditor[], gutters: vscode.DecorationOptions[], highlights: vscode.DecorationOptions[]) {
+  for (const editor of editors) {
+    editor.setDecorations(annotationDecoration, gutters);
+    editor.setDecorations(lineDecor, highlights);
   }
 }
 

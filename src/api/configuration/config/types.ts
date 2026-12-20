@@ -40,6 +40,7 @@ export interface ConnectionConfig extends ConnectionProfile {
   keepActionSpooledFiles: boolean;
   autoUpdateDirectoryPermissions: string;
   mapepireJavaVersion: string
+  mapepireTimeout: number
   mapepireUseServer: boolean
   mapepireServerPort: number
   mapepireAllowSelfCert: boolean

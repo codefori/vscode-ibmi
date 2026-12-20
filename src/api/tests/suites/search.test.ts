@@ -188,7 +188,9 @@ describe('Search Tests', { concurrent: true }, () => {
       throw new Error(`Failed to create test source file: ${crtsrcpf.stderr}`);
     }
     try {
-      const names = ["A$B", "#ABC", "$XY", "@ABC", "PLAIN"];
+      // Member names use the American variant characters (#@$): convert them to the system's local ones (e.g. £§$ on CCSID 280)
+      const local = (name: string) => connection.sysNameInLocal(name);
+      const names = ["A$B", "#ABC", "$XY", "@ABC", "PLAIN"].map(local);
       for (const name of names) {
         const addpfm = await connection.runCommand({ command: `QSYS/ADDPFM FILE(${library}/${file}) MBR(${name}) SRCTYPE(TXT)`, noLibList: true });
         if (addpfm.code !== 0) {
@@ -205,12 +207,12 @@ describe('Search Tests', { concurrent: true }, () => {
           connection.remoteFeatures.pfgrep = searchTool;
 
           expect(hitNames(await SearchTools.searchMembers(connection, library, file, "findme", '*'))).toEqual([...names].sort());
-          expect(hitNames(await SearchTools.searchMembers(connection, library, file, "findme", 'A$B'))).toEqual(["A$B"]);
-          expect(hitNames(await SearchTools.searchMembers(connection, library, file, "findme", '#ABC'))).toEqual(["#ABC"]);
-          expect(hitNames(await SearchTools.searchMembers(connection, library, file, "findme", '$*'))).toEqual(["$XY"]);
+          expect(hitNames(await SearchTools.searchMembers(connection, library, file, "findme", local('A$B')))).toEqual([local("A$B")]);
+          expect(hitNames(await SearchTools.searchMembers(connection, library, file, "findme", local('#ABC')))).toEqual([local("#ABC")]);
+          expect(hitNames(await SearchTools.searchMembers(connection, library, file, "findme", local('$*')))).toEqual([local("$XY")]);
 
           const members = (await connection.getContent().getMemberList({ library, sourceFile: file })).filter(member => member.name !== "PLAIN");
-          expect(hitNames(await SearchTools.searchMembers(connection, library, file, "findme", members))).toEqual(["#ABC", "$XY", "@ABC", "A$B"].sort());
+          expect(hitNames(await SearchTools.searchMembers(connection, library, file, "findme", members))).toEqual(["#ABC", "$XY", "@ABC", "A$B"].map(local).sort());
         }
       }
       finally {
