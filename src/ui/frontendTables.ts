@@ -469,10 +469,12 @@ export namespace FrontendTables {
     /** Same row actions the table was rendered with */
     rowActions?: FastTableRowActions<T>;
     /**
-     * Set for a refresh of the same view (e.g. auto-refresh) rather than an answer to a
-     * search or a page change: the table keeps its scroll position and any open detail
-     * modal, leaves the busy indicator of a pending search alone, and is not touched at
-     * all when the rows are unchanged.
+     * Whether this update refreshes the same view (e.g. auto-refresh) rather than answering
+     * a search or a page change. A refresh keeps the scroll position and any open detail
+     * modal, leaves the busy indicator of a pending search alone, and does not touch the
+     * table at all when the rows are unchanged.
+     * Left out, the table decides by itself: an update arriving while a search or a page
+     * change asked for in the table is pending is its answer, anything else a refresh.
      */
     keepView?: boolean;
   }
@@ -1343,8 +1345,12 @@ export namespace FrontendTables {
       // error), which would otherwise leave the icon spinning forever.
       const BUSY_SAFETY_TIMEOUT = 15000;
       let busySafetyTimer;
+      // True while a search or page change asked for by the user awaits its answer:
+      // an update arriving outside of that is a refresh (see 'updateTable').
+      let awaitingAnswer = false;
 
       function setSearching(isBusy) {
+        awaitingAnswer = isBusy;
         if (searchIcon) {
           searchIcon.classList.toggle('codicon-search', !isBusy);
           searchIcon.classList.toggle('codicon-loading', isBusy);
@@ -1674,12 +1680,16 @@ export namespace FrontendTables {
 
         if (msg.command !== 'updateTable') return;
 
-        // A refresh of the same view (auto-refresh) that brings nothing new must not
-        // touch the DOM: replacing identical rows would still reset the scroll position.
+        // Unless the extension says otherwise, an update nobody here asked for (an
+        // auto-refresh, a refresh after a row action...) refreshes the same view.
+        const keepView = typeof msg.keepView === 'boolean' ? msg.keepView : !awaitingAnswer;
+
+        // A refresh of the same view that brings nothing new must not touch the DOM:
+        // replacing identical rows would still reset the scroll position.
         const unchanged = msg.rowsHtml === lastRowsHtml
           && msg.totalItems === totalItems
           && msg.currentPage === currentPage;
-        if (msg.keepView && unchanged) {
+        if (keepView && unchanged) {
           if (subtitleInfo && msg.subtitle !== undefined) {
             subtitleInfo.textContent = msg.subtitle;
           }
@@ -1691,7 +1701,7 @@ export namespace FrontendTables {
         const scrollTop = tableWrapper ? tableWrapper.scrollTop : 0;
         const scrollLeft = tableWrapper ? tableWrapper.scrollLeft : 0;
         const restoreScroll = () => {
-          if (!msg.keepView || !tableWrapper) return;
+          if (!keepView || !tableWrapper) return;
           tableWrapper.scrollTop = scrollTop;
           tableWrapper.scrollLeft = scrollLeft;
         };
@@ -1730,7 +1740,7 @@ export namespace FrontendTables {
           subtitleInfo.textContent = msg.subtitle;
         }
 
-        if (!msg.keepView) {
+        if (!keepView) {
           // The answer to a search or a page change: what the modal showed belongs to
           // a view that is gone, and the busy indicator was started for this answer.
           // A refresh leaves both alone: the modal holds its own copy of the text, and
@@ -1739,7 +1749,7 @@ export namespace FrontendTables {
           setSearching(false);
         }
         // Would re-enable the pagination buttons a pending search has disabled.
-        if (!tableWrapper || !tableWrapper.classList.contains('is-busy')) {
+        if (!awaitingAnswer) {
           updatePaginationDisplay();
         }
       });

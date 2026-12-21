@@ -73,7 +73,7 @@ export namespace JobLogUI {
         if (currentActiveJob) {
           const state = activePanels.get(currentActiveJob);
           if (state) {
-            await refresh(state.panel, currentActiveJob, true);
+            await refresh(state.panel, currentActiveJob);
             return;
           }
         }
@@ -161,7 +161,7 @@ export namespace JobLogUI {
     if (existing) {
       existing.panel.reveal();
       currentActiveJob = jobName;
-      await refresh(existing.panel, jobName, true);
+      await refresh(existing.panel, jobName);
       return;
     }
 
@@ -236,9 +236,7 @@ export namespace JobLogUI {
     // when the user comes back to it.
     state.timer = setInterval(async () => {
       try {
-        // Keep the view: the user may be reading further down, or have a message's
-        // second level help open.
-        await refresh(state.panel, jobName, true);
+        await refresh(state.panel, jobName);
       } catch (error) {
         console.error(`Job log auto-refresh error:`, error);
       }
@@ -274,7 +272,7 @@ export namespace JobLogUI {
    * as it was when the query started — so characters the user had backspaced in
    * the meantime would reappear. The webview patches the table body instead.
    */
-  async function refresh(panel: vscode.WebviewPanel, jobName: string, keepView = false) {
+  async function refresh(panel: vscode.WebviewPanel, jobName: string) {
     const state = activePanels.get(jobName);
     const searchTerm = state?.searchTerm ?? ``;
     const currentPage = state?.currentPage ?? 1;
@@ -291,8 +289,7 @@ export namespace JobLogUI {
       totalItems: total,
       currentPage,
       subtitle: subtitleFor(jobName, total),
-      tableId: JOBLOG_TABLE_ID,
-      keepView
+      tableId: JOBLOG_TABLE_ID
     }));
   }
 
