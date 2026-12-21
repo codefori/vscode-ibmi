@@ -107,24 +107,42 @@ export namespace SearchTools {
     }
   }
 
+  function ignoredDirsExpression() {
+    const dirsToIgnore = IBMi.connectionManager.get<string[]>(`grepIgnoreDirs`) || [];
+    return dirsToIgnore.map(dir => `-type d -path ${singleQuote(`*/${dir}`)} -prune -o`).join(` `);
+  }
+
+  // `Ab*` -> `[aA][bB]\*`: PASE's find has no -iname
+  function toCaseInsensitiveGlob(term: string) {
+    return [...term].map(char => {
+      const lower = char.toLowerCase();
+      const upper = char.toUpperCase();
+      if (lower !== upper) {
+        return `[${lower}${upper}]`;
+      }
+      return `*?[]\\`.includes(char) ? `\\${char}` : char;
+    }).join(``);
+  }
+
+  function checkForErrors(result: CommandResult) {
+    const errors = result.stderr.trim().split(`\n`).filter(Boolean);
+    if (!result.stdout.trim() && errors.length) {
+      throw new Error(errors.length > 3 ? [...errors.slice(0, 3), `...`].join(`\n`) : errors.join(`\n`));
+    }
+  }
+
   export async function searchIFS(connection: IBMi, path: string, searchTerm: string): Promise<SearchResults | undefined> {
     if (connection) {
       const grep = connection.remoteFeatures.grep;
 
       if (grep) {
-        const dirsToIgnore = IBMi.connectionManager.get<string[]>(`grepIgnoreDirs`) || [];
-        let ignoreString = ``;
-
-        if (dirsToIgnore.length > 0) {
-          ignoreString = dirsToIgnore.map(dir => `--exclude-dir=${dir}`).join(` `);
-        }
-
+        //PASE's find: GNU find and grep -r fail on some systems with `Invalid argument`
         const grepRes = await connection.sendCommand({
-          command: `${grep} -inr -F -f - ${ignoreString} ${Tools.escapePath(path)}`,
-          stdin: searchTerm
+          command: `/QOpenSys/usr/bin/find ${Tools.escapePath(path)} ${ignoredDirsExpression()} -type f -exec ${grep} -inH -F -e ${singleQuote(searchTerm)} {} +`
         });
 
-        if (grepRes.code == 0 || grepRes.stdout) {
+        checkForErrors(grepRes);
+        if (grepRes.stdout) {
           return {
             term: searchTerm,
             hits: parseGrepOutput(grepRes.stdout)
@@ -142,29 +160,18 @@ export namespace SearchTools {
 
   export async function findIFS(connection: IBMi, path: string, findTerm: string): Promise<SearchResults | undefined> {
     if (connection) {
-      const find = connection.remoteFeatures.find;
+      //PASE's find: GNU find fails on some systems with `Invalid argument`
+      const findRes = await connection.sendCommand({
+        command: `/QOpenSys/usr/bin/find ${Tools.escapePath(path)} ${ignoredDirsExpression()} -type f -name ${singleQuote(`*${toCaseInsensitiveGlob(findTerm)}*`)} -print`
+      });
 
-      if (find) {
-        const dirsToIgnore = IBMi.connectionManager.get<string[]>(`grepIgnoreDirs`) || [];
-        let ignoreString = ``;
-
-        if (dirsToIgnore.length > 0) {
-          ignoreString = dirsToIgnore.map(dir => `-type d -path '*/${dir}' -prune -o`).join(` `);
+      checkForErrors(findRes);
+      if (findRes.stdout) {
+        return {
+          term: findTerm,
+          hits: parseFindOutput(findRes.stdout),
+          ...(findRes.stderr ? { warnings: parseFindOutput(findRes.stderr) } : {})
         }
-
-        const findRes = await connection.sendCommand({
-          command: `${find} ${Tools.escapePath(path)} ${ignoreString} -type f -iname '*${findTerm}*' -print`
-        });
-
-        if (findRes.stdout) {
-          return {
-            term: findTerm,
-            hits: parseFindOutput(findRes.stdout),
-            ...(findRes.stderr ? { warnings: parseFindOutput(findRes.stderr) } : {})
-          }
-        }
-      } else {
-        throw new Error(`Find must be installed on the remote system.`);
       }
     }
     else {
