@@ -449,6 +449,8 @@ export namespace FrontendTables {
     currentPage: number;
     /** Replacement subtitle text (optional) */
     subtitle?: string;
+    /** @see FastTableUpdateOptions.keepView */
+    keepView?: boolean;
   }
 
   /** Options for building a FastTableUpdate — the data-dependent subset of FastTableOptions. */
@@ -466,6 +468,15 @@ export namespace FrontendTables {
     tableId: string;
     /** Same row actions the table was rendered with */
     rowActions?: FastTableRowActions<T>;
+    /**
+     * Whether this update refreshes the same view (e.g. auto-refresh) rather than answering
+     * a search or a page change. A refresh keeps the scroll position and any open detail
+     * modal, leaves the busy indicator of a pending search alone, and does not touch the
+     * table at all when the rows are unchanged.
+     * Left out, the table decides by itself: an update arriving while a search or a page
+     * change asked for in the table is pending is its answer, anything else a refresh.
+     */
+    keepView?: boolean;
   }
 
   // Format value with icons and styling for FastTable.
@@ -643,7 +654,7 @@ export namespace FrontendTables {
    * @returns Message to pass to `webview.postMessage`
    */
   export function generateFastTableUpdate<T>(options: FastTableUpdateOptions<T>): FastTableUpdate {
-    const { columns, data, totalItems, currentPage, subtitle, tableId, rowActions } = options;
+    const { columns, data, totalItems, currentPage, subtitle, tableId, rowActions, keepView } = options;
     const { columnsArray } = computeColumnWidths(columns);
     const { rowsHtml, collapsibleData } = buildRows(columns, data, columnsArray, rowActions);
 
@@ -655,7 +666,8 @@ export namespace FrontendTables {
       rowCount: data.length,
       totalItems,
       currentPage,
-      subtitle
+      subtitle,
+      keepView
     };
   }
 
@@ -1215,6 +1227,9 @@ export namespace FrontendTables {
       const itemsPerPage = ${itemsPerPage};
       // Mutable: an incremental update carries a new match count (see 'updateTable').
       let totalItems = ${totalItems};
+      // Rows markup of the last incremental update, to skip refreshes that change nothing.
+      // Unknown for the rows generated with the page, so the first refresh always applies.
+      let lastRowsHtml = null;
       const enableSearch = ${enableSearch};
       const enablePagination = ${enablePagination};
 
@@ -1330,8 +1345,12 @@ export namespace FrontendTables {
       // error), which would otherwise leave the icon spinning forever.
       const BUSY_SAFETY_TIMEOUT = 15000;
       let busySafetyTimer;
+      // True while a search or page change asked for by the user awaits its answer:
+      // an update arriving outside of that is a refresh (see 'updateTable').
+      let awaitingAnswer = false;
 
       function setSearching(isBusy) {
+        awaitingAnswer = isBusy;
         if (searchIcon) {
           searchIcon.classList.toggle('codicon-search', !isBusy);
           searchIcon.classList.toggle('codicon-loading', isBusy);
@@ -1661,12 +1680,39 @@ export namespace FrontendTables {
 
         if (msg.command !== 'updateTable') return;
 
+        // Unless the extension says otherwise, an update nobody here asked for (an
+        // auto-refresh, a refresh after a row action...) refreshes the same view.
+        const keepView = typeof msg.keepView === 'boolean' ? msg.keepView : !awaitingAnswer;
+
+        // A refresh of the same view that brings nothing new must not touch the DOM:
+        // replacing identical rows would still reset the scroll position.
+        const unchanged = msg.rowsHtml === lastRowsHtml
+          && msg.totalItems === totalItems
+          && msg.currentPage === currentPage;
+        if (keepView && unchanged) {
+          if (subtitleInfo && msg.subtitle !== undefined) {
+            subtitleInfo.textContent = msg.subtitle;
+          }
+          return;
+        }
+
+        // Replacing the rows momentarily empties the body, which clamps the wrapper's
+        // scroll offset to the top; remember it so a refresh can put it back.
+        const scrollTop = tableWrapper ? tableWrapper.scrollTop : 0;
+        const scrollLeft = tableWrapper ? tableWrapper.scrollLeft : 0;
+        const restoreScroll = () => {
+          if (!keepView || !tableWrapper) return;
+          tableWrapper.scrollTop = scrollTop;
+          tableWrapper.scrollLeft = scrollLeft;
+        };
+
         // The row the menu was opened on is about to be replaced.
         clearContextRow();
 
         if (tableBody) {
           tableBody.innerHTML = msg.rowsHtml;
         }
+        lastRowsHtml = msg.rowsHtml;
         collapsibleDataArray = msg.collapsibleData || [];
         totalItems = msg.totalItems;
         currentPage = msg.currentPage;
@@ -1682,17 +1728,30 @@ export namespace FrontendTables {
           emptyState.classList.toggle('hidden', msg.rowCount > 0);
         }
         syncTableViewport();
+        restoreScroll();
         // The replaced rows carry the generated widths again; their buttons are only
-        // measurable once laid out.
-        requestAnimationFrame(fitNoWrapColumns);
+        // measurable once laid out. The row elements finish rendering by then too, so
+        // the scroll offset is applied again against their final height.
+        requestAnimationFrame(() => {
+          fitNoWrapColumns();
+          restoreScroll();
+        });
         if (subtitleInfo && msg.subtitle !== undefined) {
           subtitleInfo.textContent = msg.subtitle;
         }
 
-        // A row the modal was showing may no longer exist in the new page.
-        closeModal();
-        setSearching(false);
-        updatePaginationDisplay();
+        if (!keepView) {
+          // The answer to a search or a page change: what the modal showed belongs to
+          // a view that is gone, and the busy indicator was started for this answer.
+          // A refresh leaves both alone: the modal holds its own copy of the text, and
+          // a search still running must keep its indicator until its own answer.
+          closeModal();
+          setSearching(false);
+        }
+        // Would re-enable the pagination buttons a pending search has disabled.
+        if (!awaitingAnswer) {
+          updatePaginationDisplay();
+        }
       });
 
       // Custom script
