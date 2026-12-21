@@ -308,7 +308,7 @@ export namespace DeployTools {
         progress?.report({ message: `creating remote MD5 hash list` });
         const md5sumOut = await Deployment.getConnection().sendCommand({
           directory: parameters.remotePath,
-          command: `find . -type f -exec ${Deployment.getConnection().remoteFeatures.openssl} dgst -md5 {} + | sed 's#^MD5(\\./\\(.*\\))= #\\1,#'`
+          command: `/QOpenSys/usr/bin/find . -type f -exec ${Deployment.getConnection().remoteFeatures.openssl} dgst -md5 {} + | sed 's#^MD5(\\./\\(.*\\))= #\\1,#'`
         });
 
         const remoteMD5: Deployment.MD5Entry[] = md5sumOut.stdout.split(`\n`).map(line => Deployment.toMD5Entry(line.trim()));
@@ -333,7 +333,7 @@ export namespace DeployTools {
 
         progress?.report({ message: `removing empty folders under ${parameters.remotePath}` });
         //PASE's find doesn't support the -empty flag so rmdir is run on every directory; not very clean, but it works
-        await Deployment.getConnection().sendCommand({ command: "find . -depth -type d -exec rmdir {} + 2>/dev/null", directory: parameters.remotePath });
+        await Deployment.getConnection().sendCommand({ command: "/QOpenSys/usr/bin/find . -depth -type d -exec rmdir {} + 2>/dev/null", directory: parameters.remotePath });
 
         return {
           uploads,
