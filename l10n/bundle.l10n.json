@@ -488,5 +488,8 @@
   "Filename pattern": "Filename pattern",
   "Filename pattern: {0}": "Filename pattern: {0}",
   "Filename pattern for {0}": "Filename pattern for {0}",
-  "Comma-separated filename patterns. Use * for any characters and ? for a single character (e.g. *.rpgle, *.sqlrpgle). Leave empty to show all files.": "Comma-separated filename patterns. Use * for any characters and ? for a single character (e.g. *.rpgle, *.sqlrpgle). Leave empty to show all files."
+  "Comma-separated filename patterns. Use * for any characters and ? for a single character (e.g. *.rpgle, *.sqlrpgle). Leave empty to show all files.": "Comma-separated filename patterns. Use * for any characters and ? for a single character (e.g. *.rpgle, *.sqlrpgle). Leave empty to show all files.",
+  "Error setting filename pattern! {0}": "Error setting filename pattern! {0}",
+  "{0} is not shown in the IFS Browser because it does not match the filename pattern {1}.": "{0} is not shown in the IFS Browser because it does not match the filename pattern {1}.",
+  "{0} files are not shown in the IFS Browser because they do not match the filename pattern {1}.": "{0} files are not shown in the IFS Browser because they do not match the filename pattern {1}."
 }

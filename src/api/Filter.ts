@@ -45,11 +45,11 @@ export function parseFilter(filterString?: string, type?: FilterType): Filter {
 /**
  * Parses a comma separated list of filename patterns (e.g. `*.rpgle, *.sqlrpgle, qcmdexc.*`).
  * `*` matches any sequence of characters and `?` matches a single character; matching is case-insensitive.
- * An empty pattern, or one containing `*` on its own, matches every file.
+ * An empty pattern, or one containing `*` (or `**`...) on its own, matches every file.
  */
 export function parseFileNamePattern(pattern?: string): Filter {
   const patterns = (pattern || '').split(',').map(p => p.trim()).filter(Boolean);
-  if (!patterns.length || patterns.includes('*')) {
+  if (!patterns.length || patterns.some(p => /^\*+$/.test(p))) {
     return { test: () => true, noFilter: true };
   }
 

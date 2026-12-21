@@ -85,6 +85,7 @@ describe('Filter Tests', { concurrent: true }, () => {
     expect(parseFileNamePattern("").noFilter).toBe(true);
     expect(parseFileNamePattern(" , ").noFilter).toBe(true);
     expect(parseFileNamePattern("*.rpgle,*").noFilter).toBe(true);
+    expect(parseFileNamePattern(" ** ").noFilter).toBe(true);
   });
 
   it(`Single generic name`, () => {
