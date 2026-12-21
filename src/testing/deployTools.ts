@@ -86,10 +86,9 @@ export const DeployToolsSuite: TestSuite = {
     notConcurrent: true,
     before: async () => {
         const connection = instance.getConnection()!;
-        const config = connection.getConfig();
         const features = connection?.remoteFeatures;
         assert.ok(features?.stat, "stat is required to run deploy tools test suite");
-        assert.ok(features?.md5sum, "md5sum is required to run deploy tools test suite");
+        assert.ok(features?.openssl, "openssl is required to run deploy tools test suite");
 
         const workspaceFolder = vscode.workspace.workspaceFolders ? vscode.workspace.workspaceFolders[0] : undefined;
         const tempDir = connection.getTempDirectory();
@@ -297,7 +296,7 @@ async function getRemoteFilesInfo() {
     //Get dates
     const stat = (await instance.getConnection()?.sendCommand({
         directory: fakeProject.remotePath,
-        command: `find . -type f -exec ${instance.getConnection()?.remoteFeatures.stat} '{}' --printf="%n %s\\n" \\;`
+        command: `/QOpenSys/usr/bin/find . -type f -exec ${instance.getConnection()?.remoteFeatures.stat} '{}' --printf="%n %s\\n" \\;`
     }));
     assert.strictEqual(0, stat?.code, "Remote stat call failed");
     stat?.stdout.split("\n")
@@ -307,12 +306,13 @@ async function getRemoteFilesInfo() {
     //Get md5 sums
     const md5sum = (await instance.getConnection()?.sendCommand({
         directory: fakeProject.remotePath,
-        command: `${instance.getConnection()?.remoteFeatures.md5sum} $(find . -type f);`
+        command: `/QOpenSys/usr/bin/find . -type f -exec ${instance.getConnection()?.remoteFeatures.openssl} dgst -md5 {} + | sed 's#^MD5(\\./\\(.*\\))= #\\1,#'`
     }));
-    assert.strictEqual(0, md5sum?.code, "Remote md5sum call failed");
-    md5sum?.stdout.split("\n")
-        .map(line => line.split(/\s+/))
-        .forEach(([md5, file]) => remoteFiles.get(file.substring(2))!.md5 = md5);
+    assert.ok(md5sum);
+    assert.strictEqual(0, md5sum.code, "Remote md5 listing failed");
+    md5sum.stdout.split("\n")
+        .map(line => line.split(','))
+        .forEach(([file, md5]) => remoteFiles.get(file)!.md5 = md5);
 
     return remoteFiles;
 }
