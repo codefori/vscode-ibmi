@@ -6,7 +6,7 @@ import { Tools } from "../api/Tools";
 import { getUriFromPath, parseFSOptions } from "../filesystems/qsys/QSysFs";
 import { BrowserItem, DefaultOpenMode, MemberItem, QsysFsOptions, WithPath } from "../typings";
 import { VscodeTools } from "../ui/Tools";
-import { MemberLocks } from "../filesystems/qsys/memberLocks";
+import { MemberLocks, MemberLocksByUser } from "../filesystems/qsys/memberLocks";
 
 const CLEAR_RECENT = `$(trash) ${l10n.t('Clear recently opened')}`;
 const CLEAR_CACHED = `$(trash) ${l10n.t('Clear cached')}`;
@@ -98,29 +98,54 @@ export function registerOpenCommands(instance: Instance): Disposable[] {
         if (shouldLockMembers && !documentOpened) {
           if (e.message.includes(`CPF1002`)) {
             const openReadOnly = l10n.t(`Open read only`);
-            let detail: string | undefined;
+            const endJobs = l10n.t(`End job(s)`);
+            let locks: MemberLocksByUser = new Map();
+            let lockList = ``;
             try {
-              const locks = await memberLocks.getLocks(connection, uri);
-              if (locks.length) {
-                detail = locks
-                  .map(lock => [
-                    `${lock.jobName}`,
-                    `  • ${l10n.t(`User`)}: ${lock.user}`,
-                    `  • ${l10n.t(`Lock Type`)}: ${lock.lockType}`,
-                    `  • ${l10n.t(`State`)}: ${lock.lockState}`,
-                    `  • ${l10n.t(`Status`)}: ${lock.lockStatus}`
-                  ].join(`\n`))
-                  .join(`\n\n`);
-              }
+              locks = await memberLocks.getLocks(connection, uri);
+              lockList = [...locks].map(([user, locksByJob]) => [
+                user,
+                ...[...locksByJob].flatMap(([jobName, jobLocks]) => [
+                  `  • ${jobName}${jobLocks[0]?.applicationName ? ` (${l10n.t(`used in {0}`, jobLocks[0].applicationName)})` : ``}`,
+                  ...jobLocks.map(lock => `    • ${lock.lockType} - ${lock.lockState} - ${lock.lockStatus}`)
+                ])
+              ].join(`\n`)).join(`\n\n`);
             } catch (e) { }
 
+            const detail = locks.size
+              ? `${l10n.t(`To browse the content of this member, you can open it in read only mode. To edit this member, remove all locks on the member or end the jobs(s) that hold these locks.`)}\n\n${lockList}`
+              : l10n.t(`To browse the content of this member, you can open it in read only mode.`);
             const selection = await window.showWarningMessage(
-              l10n.t(`This member is currently locked by other IBM i job(s).`),
+              l10n.t(`This member is currently locked by other job(s).`),
               { modal: true, detail },
-              openReadOnly
+              openReadOnly,
+              ...(locks.size ? [endJobs] : [])
             );
             if (selection === openReadOnly) {
               return commands.executeCommand<boolean>(`code-for-ibmi.openEditable`, path, { ...options, readonly: true });
+            } else if (selection === endJobs) {
+              const yes = l10n.t(`Yes`);
+              const no = l10n.t(`No`);
+              const jobNames = [...new Set([...locks.values()].flatMap(locksByJob => [...locksByJob.keys()]))];
+              const confirmation = await window.showWarningMessage(
+                l10n.t(`Are you sure you want to end the following job(s)?`),
+                { modal: true, detail: jobNames.map(jobName => `• ${jobName}`).join(`\n`) },
+                yes,
+                no
+              );
+              if (confirmation !== yes) {
+                return false;
+              }
+
+              const errors = await memberLocks.endJobsWithLocks(connection, locks);
+              if (errors.length) {
+                window.showErrorMessage(
+                  l10n.t(`Failed to end all jobs locking this member.`),
+                  { modal: true, detail: errors.join(`\n`) }
+                );
+                return false;
+              }
+              return commands.executeCommand<boolean>(`code-for-ibmi.openEditable`, path, options);
             }
             return false;
           } else {

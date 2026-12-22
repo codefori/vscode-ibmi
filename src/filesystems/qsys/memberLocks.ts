@@ -1,4 +1,4 @@
-import { ExtensionContext, Uri, workspace } from "vscode";
+import { ExtensionContext, l10n, ProgressLocation, Uri, window, workspace } from "vscode";
 import IBMi, { MemberParts } from "../../api/IBMi";
 import { instance } from "../../instantiate";
 import { onCodeForIBMiConfigurationChange } from "../../config/Configuration";
@@ -12,12 +12,14 @@ export enum LockState {
   EXCLUSIVE_NO_READ = `*EXCL`
 }
 export type MemberLockInfo = {
-  user: string
-  jobName: string
   lockType: string
   lockState: string
   lockStatus: string
+  applicationName?: string
 }
+
+/** User -> Job name -> Locks held by that job */
+export type MemberLocksByUser = Map<string, Map<string, MemberLockInfo[]>>;
 
 export class MemberLocks {
   private static readonly locks: Map<string, string> = new Map(); // Member -> Deallocate lock command
@@ -178,15 +180,17 @@ export class MemberLocks {
 
   /**
    * Retrieves the locks currently held on a member.
+   * @returns The locks grouped by user, then by job.
    */
-  async getLocks(connection: IBMi, uri: Uri): Promise<MemberLockInfo[]> {
+  async getLocks(connection: IBMi, uri: Uri): Promise<MemberLocksByUser> {
     const memberParts = connection.parserMemberPath(uri.path);
     const rows = await connection.runSQL(/* sql */ `
       SELECT USER AS USER,
              JOB_NAME AS JOB,
              MEMBER_LOCK_TYPE AS TYPE,
              LOCK_STATE AS STATE,
-             LOCK_STATUS AS STATUS
+             LOCK_STATUS AS STATUS,
+             (SELECT V_CLIENT_APPLNAME FROM TABLE(QSYS2.GET_JOB_INFO(JOB_NAME))) AS APPLICATION_NAME
         FROM QSYS2.OBJECT_LOCK_INFO
        WHERE SYSTEM_OBJECT_SCHEMA = '${connection.sysNameInAmerican(memberParts.library)}'
          AND SYSTEM_OBJECT_NAME = '${connection.sysNameInAmerican(memberParts.file)}'
@@ -194,12 +198,63 @@ export class MemberLocks {
          AND SYSTEM_TABLE_MEMBER = '${connection.sysNameInAmerican(memberParts.name)}'
     `);
 
-    return rows.map(row => ({
-      user: String(row.USER),
-      jobName: String(row.JOB),
-      lockType: String(row.TYPE),
-      lockState: String(row.STATE),
-      lockStatus: String(row.STATUS)
-    }));
+    const locks: MemberLocksByUser = new Map();
+    for (const row of rows) {
+      const user = String(row.USER);
+      const jobName = String(row.JOB);
+      const locksByJob = locks.get(user) ?? new Map<string, MemberLockInfo[]>();
+      locksByJob.set(jobName, [
+        ...(locksByJob.get(jobName) ?? []),
+        {
+          lockType: String(row.TYPE),
+          lockState: String(row.STATE),
+          lockStatus: String(row.STATUS),
+          applicationName: this.getApplicationName(row.APPLICATION_NAME ? String(row.APPLICATION_NAME) : undefined)
+        }
+      ]);
+      locks.set(user, locksByJob);
+    }
+
+    return locks;
+  }
+
+  private getApplicationName(rawAppName?: string): string | undefined {
+    if (!rawAppName || !rawAppName.trim()) {
+      return;
+    }
+
+    const knownApplicationIDs = new Map<string, string>([
+      [`IBM.bob-code`, `Code for IBM i - IBM Bob`],
+      [`code-for-ibmi`, `Code for IBM i - VS Code`],
+    ]);
+
+    const trimmed = rawAppName.trim();
+    for (const [id, name] of knownApplicationIDs) {
+      if (trimmed.includes(id)) {
+        return name;
+      }
+    }
+
+    return trimmed;
+  }
+
+  /**
+   * Ends the jobs holding the given locks.
+   * @returns The error messages of the jobs that could not be ended.
+   */
+  async endJobsWithLocks(connection: IBMi, locks: MemberLocksByUser): Promise<string[]> {
+    const jobNames = [...new Set([...locks.values()].flatMap(locksByJob => [...locksByJob.keys()]))];
+    return window.withProgress({ location: ProgressLocation.Notification, title: l10n.t(`Ending job(s)`) }, async progress => {
+      const errors: string[] = [];
+      for (const jobName of jobNames) {
+        progress.report({ message: jobName, increment: 100 / jobNames.length });
+        const result = await connection.runCL(`QSYS/ENDJOB JOB(${jobName}) OPTION(*IMMED)`);
+        if (!result.success) {
+          errors.push(`${jobName}: ${result.error}`);
+        }
+      }
+
+      return errors;
+    });
   }
 }
