@@ -11,6 +11,13 @@ export enum LockState {
   EXCLUSIVE_ALLOW_READ = `*EXCLRD`,
   EXCLUSIVE_NO_READ = `*EXCL`
 }
+export type MemberLockInfo = {
+  user: string
+  jobName: string
+  lockType: string
+  lockState: string
+  lockStatus: string
+}
 
 export class MemberLocks {
   private static readonly locks: Map<string, string> = new Map(); // Member -> Deallocate lock command
@@ -115,16 +122,14 @@ export class MemberLocks {
     }
 
     try {
-      const allocatePromise = connection.runCommand({
-        command: `QSYS/ALCOBJ OBJ((${memberParts.library}/${memberParts.file} *FILE ${lockState} ${memberParts.name})) SCOPE(*JOB) WAIT(0)`,
-        noLibList: true
-      }).then(result => {
-        if (result.code === 0) {
-          const deallocateCommand = `QSYS/DLCOBJ OBJ((${memberParts.library}/${memberParts.file} *FILE lockState ${memberParts.name})) SCOPE(*JOB)`;
+      const allocateCommand = `QSYS/ALCOBJ OBJ((${memberParts.library}/${memberParts.file} *FILE ${lockState} ${memberParts.name})) SCOPE(*JOB) WAIT(0)`;
+      const allocatePromise = connection.runCL(allocateCommand).then(result => {
+        if (result.success) {
+          const deallocateCommand = `QSYS/DLCOBJ OBJ((${memberParts.library}/${memberParts.file} *FILE ${lockState} ${memberParts.name})) SCOPE(*JOB)`;
           MemberLocks.locks.set(memberKey, deallocateCommand);
           return;
         } else {
-          throw new Error(result.stderr);
+          throw new Error(result.error);
         }
       });
 
@@ -152,12 +157,8 @@ export class MemberLocks {
       return;
     }
 
-    const result = await connection.runCommand({
-      command: deallocateCommand,
-      noLibList: true
-    });
-
-    if (result.code === 0) {
+    const result = await connection.runCL(deallocateCommand);
+    if (result.success) {
       MemberLocks.locks.delete(memberKey);
     }
   }
@@ -170,11 +171,35 @@ export class MemberLocks {
     MemberLocks.locks.clear();
     if (connection) {
       await Promise.all(deallocateCommands.map(deallocateCommand =>
-        connection.runCommand({
-          command: deallocateCommand,
-          noLibList: true
-        }).catch(() => { })
+        connection.runCL(deallocateCommand).catch(() => { })
       ));
     }
+  }
+
+  /**
+   * Retrieves the locks currently held on a member.
+   */
+  async getLocks(connection: IBMi, uri: Uri): Promise<MemberLockInfo[]> {
+    const memberParts = connection.parserMemberPath(uri.path);
+    const rows = await connection.runSQL(/* sql */ `
+      SELECT USER AS USER,
+             JOB_NAME AS JOB,
+             MEMBER_LOCK_TYPE AS TYPE,
+             LOCK_STATE AS STATE,
+             LOCK_STATUS AS STATUS
+        FROM QSYS2.OBJECT_LOCK_INFO
+       WHERE SYSTEM_OBJECT_SCHEMA = '${connection.sysNameInAmerican(memberParts.library)}'
+         AND SYSTEM_OBJECT_NAME = '${connection.sysNameInAmerican(memberParts.file)}'
+         AND OBJECT_TYPE = '*FILE'
+         AND SYSTEM_TABLE_MEMBER = '${connection.sysNameInAmerican(memberParts.name)}'
+    `);
+
+    return rows.map(row => ({
+      user: String(row.USER),
+      jobName: String(row.JOB),
+      lockType: String(row.TYPE),
+      lockState: String(row.STATE),
+      lockStatus: String(row.STATUS)
+    }));
   }
 }

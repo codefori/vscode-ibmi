@@ -96,12 +96,27 @@ export function registerOpenCommands(instance: Instance): Disposable[] {
         }
 
         if (shouldLockMembers && !documentOpened) {
-          const messages = Tools.parseMessages(e.message);
-          if (messages.findId(`CPF1002`)) {
+          if (e.message.includes(`CPF1002`)) {
             const openReadOnly = l10n.t(`Open read only`);
+            let detail: string | undefined;
+            try {
+              const locks = await memberLocks.getLocks(connection, uri);
+              if (locks.length) {
+                detail = locks
+                  .map(lock => [
+                    `${lock.jobName}`,
+                    `  • ${l10n.t(`User`)}: ${lock.user}`,
+                    `  • ${l10n.t(`Lock Type`)}: ${lock.lockType}`,
+                    `  • ${l10n.t(`State`)}: ${lock.lockState}`,
+                    `  • ${l10n.t(`Status`)}: ${lock.lockStatus}`
+                  ].join(`\n`))
+                  .join(`\n\n`);
+              }
+            } catch (e) { }
+
             const selection = await window.showWarningMessage(
-              l10n.t(`The member is currently locked by another IBM i job.`),
-              { modal: true },
+              l10n.t(`This member is currently locked by other IBM i job(s).`),
+              { modal: true, detail },
               openReadOnly
             );
             if (selection === openReadOnly) {
