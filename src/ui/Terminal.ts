@@ -5,8 +5,8 @@ import IBMi from '../api/IBMi';
 import { Tools } from '../api/Tools';
 import { instance } from '../instantiate';
 
-const PASE_INIT_FLAG = '#C4IINIT';
-const PASE_INIT_FLAG_REGEX = /#+C+4+I+I+N+I+T+$/
+const PASE_INIT_FLAG = 'C4IINIT';
+const PASE_INIT_TIMEOUT = 5000;
 
 function getOrDefaultToUndefined(value: string) {
   if (value && value !== `default`) {
@@ -38,6 +38,60 @@ export namespace Terminal {
   }
 
   let terminalCount = 0;
+
+  export const MINIMUM_SCROLLBACK = 10000;
+
+  export async function checkScrollback() {
+    if (IBMi.connectionManager.get(`checkTerminalScrollback`) === false) {
+      return;
+    }
+
+    const terminalConfig = vscode.workspace.getConfiguration(`terminal.integrated`);
+    const currentScrollback = terminalConfig.get<number>(`scrollback`);
+    if (typeof currentScrollback !== `number` || currentScrollback >= MINIMUM_SCROLLBACK) {
+      return;
+    }
+
+    const update = vscode.l10n.t(`Update`);
+    const dontAskAgain = vscode.l10n.t(`Don't ask again`);
+
+    const choice = await vscode.window.showInformationMessage(
+      vscode.l10n.t(`Terminal scrollback is too low`),
+      {
+        modal: true,
+        detail: vscode.l10n.t(
+          `VS Code's terminal scrollback is currently {0} lines. Code for IBM i recommends at least {1} lines to prevent spooled files from being truncated. Would you like to update this setting?`,
+          currentScrollback,
+          MINIMUM_SCROLLBACK
+        )
+      },
+      update,
+      dontAskAgain
+    );
+
+    if (choice === update) {
+      const target = terminalConfig.inspect<number>(`scrollback`)?.workspaceValue !== undefined
+        ? vscode.ConfigurationTarget.Workspace
+        : vscode.ConfigurationTarget.Global;
+      try {
+        await terminalConfig.update(`scrollback`, MINIMUM_SCROLLBACK, target);
+        vscode.window.showInformationMessage(vscode.l10n.t(`Terminal scrollback updated to {0} lines.`, MINIMUM_SCROLLBACK));
+      } catch (error: any) {
+        vscode.window.showErrorMessage(vscode.l10n.t(`Failed to update terminal scrollback setting: {0}`, error?.message || String(error)));
+      }
+    } else if (choice === dontAskAgain) {
+      try {
+        const ibmiConfig = vscode.workspace.getConfiguration(`code-for-ibmi`);
+        if (ibmiConfig.inspect<boolean>(`checkTerminalScrollback`)?.workspaceValue !== undefined) {
+          await ibmiConfig.update(`checkTerminalScrollback`, false, vscode.ConfigurationTarget.Workspace);
+        } else {
+          await IBMi.connectionManager.set(`checkTerminalScrollback`, false);
+        }
+      } catch (error: any) {
+        vscode.window.showErrorMessage(vscode.l10n.t(`Failed to disable the terminal scrollback check: {0}`, error?.message || String(error)));
+      }
+    }
+  }
 
   function setHalted(state: boolean) {
     commands.executeCommand(`setContext`, `code-for-ibmi:term5250Halted`, state);
@@ -120,17 +174,28 @@ export namespace Terminal {
     let ready = terminalSettings.type === TerminalType._5250;
     const writeEmitter = new vscode.EventEmitter<string>();
     const channel = await connection.client!.requestShell({ term: "xterm" });
+    let pending = ``;
+    let initTimeout: NodeJS.Timeout | undefined;
+    const setReady = (output: string) => {
+      ready = true;
+      clearTimeout(initTimeout);
+      pending = ``;
+      writeEmitter.fire(output);
+    };
     channel.on(`data`, (data: Buffer) => {
       const dataString = data.toString();
       if (ready) {
         if (dataString.includes(HALTED)) {
           setHalted(true);
         }
-        writeEmitter.fire(String(data));
-      }
-
-      if (!ready) {
-        ready = PASE_INIT_FLAG_REGEX.test(dataString.trim());
+        writeEmitter.fire(dataString);
+      } else {
+        pending += dataString;
+        const flagIndex = pending.indexOf(PASE_INIT_FLAG);
+        if (flagIndex >= 0) {
+          // trimStart: remove any \r\n following the flag
+          setReady(pending.substring(flagIndex + PASE_INIT_FLAG.length).trimStart());
+        }
       }
     });
 
@@ -180,6 +245,7 @@ export namespace Terminal {
     if (emulatorTerminal) {
       emulatorTerminal!.show(false);
       channel.on(`close`, () => {
+        clearTimeout(initTimeout);
         channel.destroy();
         writeEmitter.dispose();
       });
@@ -211,13 +277,14 @@ export namespace Terminal {
           `\n`
         ].join(` `));
       } else {
-        const initialCommands = [];
+        const initialCommands = [`echo "C4I""INIT"`];
         if (terminalSettings.currentDirectory) {
           initialCommands.push(`cd ${Tools.escapePath(terminalSettings.currentDirectory)}`);
         }
         initialCommands.push(`echo -e "\\0033[0;32mTerminal started, thanks for using \\0033[0;34mCode for IBM i. \\0033[0;32mCurrent directory is \\0033[0;34m"$(pwd)"\\0033[0m."`);
-        initialCommands.push([PASE_INIT_FLAG].join(" "));
         channel.write(`${initialCommands.join('; ')}\n`);
+        // Display something on the terminal anyway
+        initTimeout = setTimeout(() => setReady(pending), PASE_INIT_TIMEOUT);
       }
 
       instance.subscribe(

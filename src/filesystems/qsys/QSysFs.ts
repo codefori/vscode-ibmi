@@ -1,15 +1,15 @@
-import { parse as parsePath } from "path";
 import { parse, ParsedUrlQueryInput, stringify } from "querystring";
-import vscode, { FilePermission, FileSystemError, l10n, window } from "vscode";
-import IBMi from "../../api/IBMi";
-import { MemberLocks } from "./memberLocks";
+import vscode, { FilePermission, FileSystemError, l10n } from "vscode";
+import { ObjAttr } from "../../api/components/objAttr";
+import IBMi, { MemberParts } from "../../api/IBMi";
 import { Tools } from "../../api/Tools";
 import { onCodeForIBMiConfigurationChange } from "../../config/Configuration";
 import { instance } from "../../instantiate";
-import { IBMiMember, QsysFsOptions, QsysPath } from "../../typings";
+import { IBMiMember, QsysFsOptions } from "../../typings";
 import { ExtendedIBMiContent } from "./extendedContent";
 import { waitOnReconnect } from "./FSUtils";
 import { SourceDateHandler } from "./sourceDateHandler";
+import { MemberLocks } from "./memberLocks";
 
 export function getMemberUri(member: IBMiMember, options?: QsysFsOptions) {
     return getUriFromPath(`${member.asp ? `${member.asp}/` : ``}${member.library}/${member.file}/${member.name}.${member.extension}`, options);
@@ -132,16 +132,15 @@ export class QSysFS implements vscode.FileSystemProvider {
             }
 
             if (type === vscode.FileType.File) {
-                const member = parsePath(path).name;
-                const qsysPath = { ...Tools.parseQSysPath(path), member };
-                const attributes = await this.getMemberAttributes(connection, qsysPath);
+                const member = await this.parseMemberPath(connection, path);
+                const attributes = await this.getMemberAttributes(connection, member);
                 if (attributes) {
                     return {
-                        ctime: Tools.parseAttrDate(String(attributes.CREATE_TIME)),
-                        mtime: Tools.parseAttrDate(String(attributes.MODIFY_TIME)),
+                        ctime: Number(attributes.CREATE_TIME),
+                        mtime: Number(attributes.MODIFY_TIME),
                         size: Number(attributes.DATA_SIZE),
                         type,
-                        permissions: member && !this.savedAsMembers.has(uri.path) ? getFilePermission(uri) : undefined
+                        permissions: member.name && !this.savedAsMembers.has(uri.path) ? getFilePermission(uri) : undefined
                     }
                 } else {
                     throw FileSystemError.FileNotFound(uri);
@@ -158,24 +157,39 @@ export class QSysFS implements vscode.FileSystemProvider {
         }
     }
 
-    async getMemberAttributes(connection: IBMi, path: QsysPath & { member?: string }) {
-        path.asp = path.asp || await connection.getLibraryIAsp(path.library);
-        return await connection.getContent().getAttributes(path, "CREATE_TIME", "MODIFY_TIME", "DATA_SIZE");
+    private toQSysPathName(member: MemberParts) {
+        return `${member.asp ? `/${member.asp}` : ``}/QSYS.LIB/${member.library}.LIB/${member.file}.FILE/${member.name}.MBR`;
+    }
+
+    async getMemberAttributes(connection: IBMi, member: MemberParts) {
+        const udfLibrary = connection.getConfig().tempLibrary.toUpperCase();
+        const pathName = connection.sysNameInAmerican(this.toQSysPathName(member));
+        const [attributes] = await connection.runSQL(/* sql */
+            `select extract(epoch from created_date) * 1000 as CREATE_TIME,
+                    extract(epoch from coalesce(data_changed_date, changed_date, created_date)) * 1000 as MODIFY_TIME,
+                    data_size as DATA_SIZE
+             from table(${udfLibrary}.${ObjAttr.SPECIFIC_NAME}(PATH_NAME => ?))`,
+            {
+                bindings: [pathName],
+                rows: 1
+            }
+        );
+
+        // Uncomment the following appendOutput to log the new PATH_NAME to the code for i Output Console
+        // connection.appendOutput(`[OBJ_ATTR stat] ${path.library}/${path.name}${path.member ? `/${path.member}` : ``} PATH_NAME='${pathName}' -> ${attributes ? `hit` : `miss`}\n`);
+
+        return attributes;
     }
 
     private async createMember(connection: IBMi, uri: vscode.Uri, library: string, file: string, member: string, extension: string | undefined): Promise<boolean> {
-        const addMember = await connection.runCommand({
-            command: `QSYS/ADDPFM FILE(${library}/${file}) MBR(${member}) SRCTYPE(${extension || '*NONE'})`,
-            noLibList: true
-        });
-        if (addMember.code === 0) {
+        const addMember = await connection.runCL(`QSYS/ADDPFM FILE(${library}/${file}) MBR(${member}) SRCTYPE(${extension || '*NONE'})`);
+        if (addMember.success) {
             this.savedAsMembers.add(uri.path);
             vscode.commands.executeCommand(`code-for-ibmi.refreshObjectBrowser`);
             return true;
         } else {
-            const messages = Tools.parseMessages(addMember.stderr);
-            if (!messages.findId(`CPF5812`)) { // CPF5812 - Member already exists
-                throw new FileSystemError(addMember.stderr);
+            if (!addMember.findMessage(`CPF5812`)) { // CPF5812 - Member already exists
+                throw new FileSystemError(addMember.error);
             }
             return false;
         }
@@ -322,21 +336,15 @@ export class QSysFS implements vscode.FileSystemProvider {
         if (connection) {
             const qsysPath = Tools.parseQSysPath(uri.path);
             if (qsysPath.library && !await connection.getContent().checkObject({ library: "QSYS", name: qsysPath.library, type: "*LIB" })) {
-                const createLibrary = await connection.runCommand({
-                    command: `QSYS/CRTLIB LIB(${qsysPath.library})`,
-                    noLibList: true
-                });
-                if (createLibrary.code !== 0) {
-                    throw FileSystemError.NoPermissions(createLibrary.stderr);
+                const createLibrary = await connection.runCL(`QSYS/CRTLIB LIB(${qsysPath.library})`);
+                if (!createLibrary.success) {
+                    throw FileSystemError.NoPermissions(createLibrary.error);
                 }
             }
             if (qsysPath.name) {
-                const createFile = await connection.runCommand({
-                    command: `QSYS/CRTSRCPF FILE(${qsysPath.library}/${qsysPath.name}) RCDLEN(112)`,
-                    noLibList: true
-                });
-                if (createFile.code !== 0) {
-                    throw FileSystemError.NoPermissions(createFile.stderr);
+                const createFile = await connection.runCL(`QSYS/CRTSRCPF FILE(${qsysPath.library}/${qsysPath.name}) RCDLEN(112)`);
+                if (!createFile.success) {
+                    throw FileSystemError.NoPermissions(createFile.error);
                 }
             }
         }

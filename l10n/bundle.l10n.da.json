@@ -124,6 +124,7 @@
   "Duplicate": "Kopier",
   "Duplicate action \"{0}\"": "Kopier aktion \"{0}\"",
   "Edit action \"{0}\"": "Revider aktion \"{0}\"",
+  "Edit path": "Rediger sti",
   "Enable this option to use the SSH agent for authentication. The agent must be running, and the identities must have been imported.": "Aktiver denne mulighed for at bruge SSH-agenten til godkendelse. Agenten skal køre, og identiteterne skal være importeret.",
   "Enter find term or select one of the previous find terms.": "Indtast søgetekst eller vælg en af de tidligere søgninger.",
   "Enter find term.": "Indtast søgetekst.",

@@ -46,6 +46,7 @@ function initialize(parameters: Partial<ConnectionConfig>): ConnectionConfig {
     keepActionSpooledFiles: (parameters.keepActionSpooledFiles === true),
     autoUpdateDirectoryPermissions: (parameters.autoUpdateDirectoryPermissions || "ask"),
     mapepireJavaVersion: (parameters.mapepireJavaVersion || "default"),
+    mapepireTimeout: (parameters.mapepireTimeout || 10000),
     mapepireUseServer: (parameters.mapepireUseServer || false),
     mapepireServerPort: (parameters.mapepireServerPort || 8076),
     mapepireAllowSelfCert: (parameters.mapepireAllowSelfCert || false),

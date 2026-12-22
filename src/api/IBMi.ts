@@ -1,8 +1,10 @@
-import { BindingValue, SQLJob } from "@ibm/mapepire-js";
+import { BindingValue, CLCommandResult, CLMessage, SQLJob } from "@ibm/mapepire-js";
+import AsyncLock from "async-lock";
 import * as node_ssh from "node-ssh";
 import path, { parse as parsePath } from 'path';
 import { ClientErrorExtensions } from "ssh2";
 import { EventEmitter } from 'stream';
+import { SemanticVersion } from "../typings";
 import { CompileTools } from "./CompileTools";
 import IBMiContent from "./IBMiContent";
 import { Tools } from './Tools';
@@ -43,7 +45,7 @@ const remoteApps = [ // All names MUST also be defined as key in 'remoteFeatures
   },
   {
     path: `/QOpenSys/pkgs/bin/`,
-    names: [`git`, `grep`, `tn5250`, `pfgrep`, `md5sum`, 'sha256sum', `bash`, `chsh`, `stat`, `sort`, `tar`, `ls`, `find`]
+    names: [`git`, `grep`, `tn5250`, `pfgrep`, `bash`, `chsh`, `stat`, `sort`, `tar`, `ls`, `find`]
   },
   {
     path: `/QIBM/ProdData/IBMiDebugService/bin/`,
@@ -130,7 +132,9 @@ export default class IBMi {
   systemLibraries: string[] = [];
 
   private sqlJob: SQLJob | undefined;
-  splfUserData: string | undefined;
+  private noRCCLsupport = false;
+  private clJob: string | undefined;
+  asyncLock = new AsyncLock();
 
   private libraryAsps = new Map<string, string>();
 
@@ -245,8 +249,6 @@ export default class IBMi {
       pfgrep: undefined,
       tn5250: undefined,
       setccsid: undefined,
-      md5sum: undefined,
-      sha256sum: undefined,
       openssl: undefined,
       bash: undefined,
       chsh: undefined,
@@ -665,8 +667,36 @@ export default class IBMi {
 
           this.sqlJob = await mapepire.newJob(this);
           if (this.sqlJob.id) {
-            this.splfUserData = `C4I${this.sqlJob.id.substring(0, this.sqlJob.id.indexOf('/'))}`;
-            await this.sqlJob.execute(`CALL QSYS2.QCMDEXC('OVRPRTF FILE(*PRTF) SPOOL(*YES) HOLD(*YES) USRDTA(${this.splfUserData}) SPLFOWN(*CURUSRPRF) OVRSCOPE(*JOB)')`);
+            if (this.getConfig().mapepireUseServer) {
+              //We have no control over the remote Mapepire version running in server mode
+              //Since rccl support was added in 2.5, the remote version needs to be checked
+              const parts = (await this.sqlJob.getVersion()).version.split('.').map(s => Number(s));
+              const version: SemanticVersion = {
+                major: parts[0],
+                minor: parts[1],
+                patch: parts[2]
+              };
+              this.noRCCLsupport = version.major < 2 || (version.major == 2 && version.minor < 5);
+              this.appendOutput(`Mapepire server version: ${version.major}.${version.minor}.${version.patch} - rccl support: ${this.noRCCLsupport ? "no" : "yes"}\n\n`);
+            }
+
+            if (!this.noRCCLsupport) {
+              await this.sqlJob.rcclcommand("QSYS/CHKOBJ QSYS *LIB");
+              try {
+                //Mapepire needs to be >= 2.6.0 to retrieve the CL job id with a request
+                this.clJob = (await this.sqlJob.getrcclJob()).job;
+              }
+              catch (error) {
+                //Fallback to using plain CL to get the job ID
+                const result = await this.sqlJob.rcclcommand("RUNSQL SQL('call SYSTOOLS.LPRINTF(JOB_NAME)')");
+                if (result.success && result.data.length) {
+                  this.clJob = result.data[0].text;
+                }
+                else {
+                  this.appendOutput(`\nFailed to retrieve remote CL job id: ${result.error}\n`)
+                }
+              }
+            }
           }
         }
         else {
@@ -830,15 +860,11 @@ export default class IBMi {
           message: `Clearing temporary data.`
         });
 
-        this.runCommand({
-          command: `QSYS/DLTOBJ OBJ(${this.config.tempLibrary}/O_*) OBJTYPE(*FILE)`,
-          noLibList: true,
-        })
+        this.runCL(`QSYS/DLTOBJ OBJ(${this.config.tempLibrary}/O_*) OBJTYPE(*FILE)`)
           .then(result => {
             // All good!
-            if (result && result.stderr) {
-              const messages = Tools.parseMessages(result.stderr);
-              if (!messages.findId(`CPF2125`)) {
+            if (!result.success) {
+              if (!result.findMessage(`CPF2125`)) {
                 // @ts-ignore We know the config exists.
                 callbacks.message(`error`, `Temporary data not cleared from ${this.config.tempLibrary}.`);
               }
@@ -861,7 +887,9 @@ export default class IBMi {
       // Check the remaining components
       callbacks.progress({ message: `Checking Code for i components statuses.` });
       try {
-        await this.componentManager.startup(quickConnect() ? cachedServerSettings?.installedComponents : []);
+        await this.componentManager.startup(quickConnect() ? cachedServerSettings?.installedComponents : [], (name, current, total) => {
+          callbacks.progress({ message: `Component Scan: ${current}/${total} - ${name}`, increment: 0 });
+        });
       }
       catch (error: any) {
         if (!(error instanceof Error && error.cause === "component_signature_mismatch" && await callbacks.uiErrorHandler(this, error.cause, error.message))) {
@@ -898,21 +926,13 @@ export default class IBMi {
         });
 
 
-        const QCPTOIMPF = await this.runCommand({
-          command: `QSYS/CHKOBJ OBJ(QSYS/QCPTOIMPF) OBJTYPE(*DTAARA)`,
-          noLibList: true
-        });
-
-        if (QCPTOIMPF?.code === 0) {
+        const QCPTOIMPF = await this.runCL(`QSYS/CHKOBJ OBJ(QSYS/QCPTOIMPF) OBJTYPE(*DTAARA)`);
+        if (QCPTOIMPF.success) {
           callbacks.uiErrorHandler(this, `QCPTOIMPF_exists`);
         }
 
-        const QCPFRMIMPF = await this.runCommand({
-          command: `QSYS/CHKOBJ OBJ(QSYS/QCPFRMIMPF) OBJTYPE(*DTAARA)`,
-          noLibList: true
-        })
-
-        if (QCPFRMIMPF?.code === 0) {
+        const QCPFRMIMPF = await this.runCL(`QSYS/CHKOBJ OBJ(QSYS/QCPFRMIMPF) OBJTYPE(*DTAARA)`)
+        if (QCPFRMIMPF.success) {
           callbacks.uiErrorHandler(this, `QCPFRMIMPF_exists`);
         }
       }
@@ -1131,21 +1151,17 @@ export default class IBMi {
     }
     else {
       //Library doesn't exist
-      const createdTempLib = await this.runCommand({
-        command: `QSYS/CRTLIB LIB(${tempLibrary}) TEXT('Code for i temporary objects. May be cleared.')`,
-        noLibList: true
-      });
-
-      if (createdTempLib.code === 0) {
+      const createdTempLib = await this.runCL(`QSYS/CRTLIB LIB(${tempLibrary}) TEXT('Code for i temporary objects. May be cleared.')`);
+      if (createdTempLib.success) {
         await setLibraryUDA();
       }
       else if (fallbackTempLib && !fallbackTempLib.startsWith(`Q`)) {
         //Using current library as the temporary library for temporary data.
-        message('warning', `Could not create temporary library ${tempLibrary}; using ${fallbackTempLib} instead. (${createdTempLib.stderr})`);
+        message('warning', `Could not create temporary library ${tempLibrary}; using ${fallbackTempLib} instead. (${createdTempLib.error})`);
         this.config.tempLibrary = fallbackTempLib;
       }
       else {
-        message('error', `Could not create temporary library ${tempLibrary}: ${createdTempLib.stderr}`);
+        message('error', `Could not create temporary library ${tempLibrary}: ${createdTempLib.error}`);
         return false;
       }
     }
@@ -1275,12 +1291,9 @@ export default class IBMi {
   }
 
   private async dispose() {
-    CompileTools.reset();
-
     //Clear connected resources
     if (this.sqlJob) {
       delete this.sqlJob;
-      delete this.splfUserData;
     }
     delete this.client;
   }
@@ -1301,6 +1314,10 @@ export default class IBMi {
     return this.sqlJob?.id;
   }
 
+  public getCLJobId() {
+    return this.clJob;
+  }
+
   public getSqlJobJDBCOptions() {
     return this.sqlJob?.options;
   }
@@ -1311,12 +1328,10 @@ export default class IBMi {
    */
   getTempRemote(key: string) {
     if (this.tempRemoteFiles[key] !== undefined) {
-      // console.log(`Using existing temp: ${this.tempRemoteFiles[key]}`);
       return this.tempRemoteFiles[key];
     } else
       if (this.getConfig()) {
         let value = path.posix.join(this.getTempDirectory(), `vscodetemp-${Tools.makeid()}`);
-        // console.log(`Using new temp: ${value}`);
         this.tempRemoteFiles[key] = value;
         return value;
       }
@@ -1473,6 +1488,59 @@ export default class IBMi {
   }
 
   /**
+   * Run one or more commands en returns the result of the last run command.
+   * 
+   * @param commands one or more CL commands
+   * @param throughSQL forces the execution of the commands in the SQL job
+   * @returns the execution result of the last executed command 
+   */
+  async runCL(commands: string | string[], throughSQL?: boolean): Promise<CLCommandResult & { findMessage: (id: string) => CLMessage | undefined }> {
+    commands = Array.isArray(commands) ? commands : [commands];
+    if (!this.sqlJob) {
+      throw new Error(`There is no way to run CL on this system.`);
+    }
+    throughSQL = throughSQL === true || this.noRCCLsupport === true;
+    let result: CLCommandResult = {
+      id: "",
+      data: [],
+      execution_time: 0,
+      success: false
+    };
+    for (const command of commands) {
+      const log = `Running CL${throughSQL ? " through SQL" : ""}: ${command}\n\t`;
+      const commandResult = await (throughSQL ? this.sqlJob.clcommand(command) : this.sqlJob.rcclcommand(command));
+      if (this.noRCCLsupport) {
+        //Map the data from Mapepire < 2.5 format
+        commandResult.data = (commandResult.data as any[]).map(d => ({
+          id: d.MESSAGE_ID,
+          type: d.MESSAGE_TYPE,
+          severity: d.SEVERITY,
+          text: d.MESSAGE_TEXT,
+          help: d.MESSAGE_SECOND_LEVEL_TEXT,
+          time: new Date(d.MESSAGE_TIMESTAMP).getTime(),
+          messageLibrary: d.MESSAGE_LIBRARY,
+          messageFile: d.MESSAGE_FILE,
+          sendingProgram: d.FROM_PROGRAM,
+          sendingInstruction: d.FROM_INSTRUCTION,
+          receivingProgram: d.TO_PROGRAM,
+          receivingInstruction: d.TO_INSTRUCTION
+        }));
+      }
+      this.appendOutput(`${log}-> ${commandResult.success ? "OK" : "Failed"} (${commandResult.execution_time} ms)${commandResult.data.length ? "\n" + commandResult.data.map(message => `\t[${message.id}] ${message.text}`).join("\n") : ''}\n\n`);
+
+      result = { ...commandResult, ...{ data: [...result.data, ...commandResult.data] } };
+
+      if (!commandResult.success) {
+        break;
+      }
+    }
+    return {
+      ...result,
+      findMessage: id => result.data.find(message => message.id === id)
+    };
+  }
+
+  /**
    * Run SQL statements.
    * Each statement must be separated by a semi-colon and a new line (i.e. ;\n).
    * If a statement starts with @, it will be run as a CL command.
@@ -1489,27 +1557,7 @@ export default class IBMi {
       for (const statement of list) {
         if (statement.startsWith(`@`)) {
           const command = statement.substring(1);
-          const log = `Running CL through SQL: ${command}\n\t`;
-          try {
-            const result = await this.sqlJob.execute<{ MESSAGE_ID: string, MESSAGE_TEXT: string }>(command, { isClCommand: true });
-            this.appendOutput(`${log}-> OK (${result.execution_time} ms)${result.data.length ? "\n" + result.data.map(message => `\t[${message.MESSAGE_ID}] ${message.MESSAGE_TEXT}`).join("\n") : ''}\n\n`);
-          }
-          catch (e: any) {
-            // If the CL command errors in the job, then let's run another
-            // SQL statement to fetch the job log for the error.
-            const error = new Tools.SqlError(e.message);
-
-            // Fetch the job log first, so the failure is logged as a single entry
-            const jobLog = await this.runSQL(`select ORDINAL_POSITION, message_id, message_text from table(qsys2.joblog_info('*')) order by ORDINAL_POSITION desc limit 5`);
-            this.appendOutput(`${log}-> Failed: ${error.message}\n\tJob log:\n${jobLog.map(row => `\t\t${row.MESSAGE_ID}: ${row.MESSAGE_TEXT}`).join(`\n`)}\n\n`);
-
-            error.cause = {
-              command,
-              jobLog
-            }
-
-            throw error;
-          }
+          await this.runCL(command, true);
         } else {
           let query;
           let error: Tools.SqlError | undefined;
@@ -1555,6 +1603,22 @@ export default class IBMi {
     }
 
     throw new Error(`There is no way to run SQL on this system.`);
+  }
+
+  async getCLDoc(path: string) {
+    if (this.sqlJob) {
+      return this.sqlJob.getClDoc(path);
+    } else {
+      throw new Error(`There is no way to run SQL on this system.`);
+    }
+  }
+
+  async getCmdXml(path: string) {
+    if (this.sqlJob) {
+      return this.sqlJob.getCmdXml(path);
+    } else {
+      throw new Error(`There is no way to run SQL on this system.`);
+    }
   }
 
   validQsysName(name: string): boolean {
@@ -1649,9 +1713,13 @@ export default class IBMi {
    */
   async setCurrentASP(asp?: string) {
     if (asp !== this.currentASP) {
-      await Promise.all([
-        this.runSQL('connect reset').then(() => asp ? this.runSQL(`connect to ${asp}`) : undefined),
-      ]);
+      await this.runSQL('connect reset').then(() => asp ? this.runSQL(`connect to ${asp}`) : undefined);
+      if (!this.noRCCLsupport) {
+        const result = await this.runCL(`QSYS/SETASPGRP ASPGRP(${asp || "*NONE"})`);
+        if (!result.success) {
+          throw new Error(`Failed to set ASP ${asp || "*NONE"}: ${result.error}`)
+        }
+      }
       this.currentASP = asp;
       this.appendOutput(`Switched to ${asp || 'default'} ASP\n`);
     }

@@ -1,7 +1,6 @@
 import { existsSync } from "fs";
-import vscode, { window } from "vscode";
+import vscode, { l10n } from "vscode";
 import { CCSIDS } from "../../api/CCSIDs";
-import { extensionComponentRegistry } from "../../api/components/manager";
 import IBMi, { CLIENT_ONLY_SETTINGS } from "../../api/IBMi";
 import { Tools } from "../../api/Tools";
 import { deleteStoredPassphrase, deleteStoredPassword, getStoredPassphrase, getStoredPassword, setStoredPassphrase, setStoredPassword } from "../../config/passwords";
@@ -120,6 +119,7 @@ export class SettingsUI {
           .addHorizontalRule()
           .addHeading("SSH client (single mode)", 3)
           .addSelect(`mapepireJavaVersion`, `Mapepire Java Runtime`, ["default", "8", "11", "17", "21"].map((value, index) => ({ text: index ? `Java ${value}` : 'Default', value, description: index ? `Java ${value}` : 'Default', selected: value === config.mapepireJavaVersion })), "The Java version used to run Mapepire; it must be installed and available on the LPAR.")
+          .addInput(`mapepireTimeout`, l10n.t(`Startup Timeout (in milliseconds)`), l10n.t(`How long to wait for Mapepire to start and connect.`), { inputType: "number", min: 1, default: String(config.mapepireTimeout) })
           .addHorizontalRule()
           .addHeading("WebSocket client", 3)
           .addCheckbox(`mapepireUseServer`, `Connect to remote Mapepire Server`, `When enabled, Code for IBM i will connect over a secure WebSocket to a remote Mapepire server already running on the target IBM i instead uploading and running Mapepire in an SSH channel.`, config.mapepireUseServer)
@@ -228,9 +228,9 @@ export class SettingsUI {
             }
           ], `Set your Default Deployment Method. This is used when deploying from the local workspace to the server.`)
           .addHorizontalRule()
-          .addCheckbox(`lockMembers`, `Lock Members`, `When enabled, a lock will be allocated on a source member when it is opened (<code>${LockState.EXCLUSIVE_ALLOW_READ}</code> for editing and <code>${LockState.SHARED_READ}</code> for browsing) and deallocated when it is closed.`, config.lockMembers)
+          .addCheckbox(`lockMembers`, `Lock Members`, vscode.l10n.t(`When enabled, a lock will be allocated on a source member when it is opened (<code>{0}</code> for editing and <code>{1}</code> for browsing) and deallocated when it is closed.`, LockState.EXCLUSIVE_ALLOW_READ, LockState.SHARED_READ), config.lockMembers)
           .addHorizontalRule()
-          .addInput(`protectedPaths`, `Protected paths`, `A comma separated list of libraries and/or IFS directories whose members will always be opened in read-only mode. (Example: <code>QGPL, /home/QSECOFR, MYLIB, /QIBM</code>)`, { default: config.protectedPaths.join(`, `) });
+          .addInput(`protectedPaths`, `Protected paths`, vscode.l10n.t(`A comma separated list of libraries and/or IFS directories whose members will always be opened in read-only mode. Wildcards (<code>*</code> for any characters, <code>?</code> for a single character) are only supported for IFS directories: libraries must be listed by their exact name. (Example: <code>QGPL, MYLIB, /home/QSECOFR, /home/app*, /QIBM</code>)`), { default: config.protectedPaths.join(`, `) });
 
         setFieldsReadOnly(sourceTab);
 
@@ -311,30 +311,6 @@ export class SettingsUI {
 
         setFieldsReadOnly(debuggerTab);
 
-        const componentsTab = new Section();
-        if (connection) {
-          const states = connection.getComponentManager().getComponentStates();
-          componentsTab.addParagraph(`The following extensions contribute these components:`);
-          extensionComponentRegistry.getComponents().forEach((components, extensionId) => {
-            const extension = vscode.extensions.getExtension(extensionId);
-            componentsTab.addParagraph(`<p>
-              <h3 style="padding-bottom: 1em;">${extension?.packageJSON.displayName || extension?.id || "Unnamed extension"}</h3>
-              <ul>
-              ${components.map(component => `<li>${component?.getIdentification().name} (version ${component?.getIdentification().version}): ${states.find(c => c.id.name === component.getIdentification().name)?.state.status} (${component.getIdentification().userManaged ? `optional` : `required`})</li>`).join(``)}
-              </ul>
-              </p>`);
-          });
-
-          const userInstallableComponents = states.filter(c => c.id.userManaged && c.state.status !== `Installed`);
-          if (userInstallableComponents.length) {
-            componentsTab.addButtons({ id: `installComponent`, label: `Install component` })
-          }
-        } else {
-          componentsTab.addParagraph('Connect to the server to see these settings.');
-        }
-
-        setFieldsReadOnly(componentsTab);
-
         const tabs: ComplexTab[] = [
           { label: `Mapepire`, fields: mapepireTab.fields },
           { label: `Features`, fields: featuresTab.fields },
@@ -342,7 +318,6 @@ export class SettingsUI {
           { label: `Terminals`, fields: terminalsTab.fields },
           { label: `Debugger`, fields: debuggerTab.fields },
           { label: `Temporary Data`, fields: tempDataTab.fields },
-          { label: `Components`, fields: componentsTab.fields },
         ];
 
         const ui = new CustomUI();
@@ -387,12 +362,6 @@ export class SettingsUI {
                   instance.getStorage()?.revokeAllExtensionAuthorisations();
                   break;
 
-                case `installComponent`:
-                  if (connection) {
-                    installComponentsQuickPick(connection);
-                  }
-                  break;
-
                 default:
                   const data = page.data;
                   for (const key in data) {
@@ -421,6 +390,9 @@ export class SettingsUI {
                       case `statusBarColor`:
                         data[key] = VscodeTools.parseStatusBarColor(String(data[key])) || ``;
                         break;
+                      case 'mapepireServerPort':
+                      case 'mapepireTimeout':
+                        data[key] = Number(data[key]);
                     }
                   }
 
@@ -567,38 +539,4 @@ export class SettingsUI {
       })
     )
   }
-}
-
-function installComponentsQuickPick(connection: IBMi) {
-  const components = connection.getComponentManager().getComponentStates();
-  const installable = components.filter(c => c.id.userManaged && c.state.status !== `Installed`);
-
-  if (installable.length === 0) {
-    return;
-  }
-
-  const withS = installable.length > 1 ? `s` : ``;
-  window.showQuickPick(installable.map(c => ({
-    label: c.id.name,
-    description: c.state.status,
-    id: c.id.name
-  })), {
-    title: `Install component${withS}`,
-    canPickMany: true,
-    placeHolder: `Select component${withS} to install`
-  }).then(async result => {
-    if (result) {
-      window.withProgress({ title: `Component${withS}`, location: vscode.ProgressLocation.Notification }, async (progress) => {
-        for (const item of result) {
-          progress.report({ message: `Installing ${item.label}...` });
-          try {
-            await connection.getComponentManager().installComponent(item.id);
-          } catch (e) {
-            // TODO: handle errors!
-          }
-        }
-      });
-    }
-  })
-
 }
