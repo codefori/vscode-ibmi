@@ -1,5 +1,6 @@
 import { commands, Disposable, ExtensionContext, extensions, l10n, ProgressLocation, window } from "vscode";
 import Instance from "../Instance";
+import IBMi from "../api/IBMi";
 import { Password } from "../api/password";
 import { getStoredPassword, setStoredPassword } from "../config/passwords";
 import { getPassword } from "../extension";
@@ -20,9 +21,10 @@ export function registerPasswordCommands(context: ExtensionContext, instance: In
     const today = new Date();
     if (!nextCheck || today > nextCheck) {
       const daysLeft = await updateNextPasswordCheck(instance);
+      const warningDays = instance.getConnection()?.passwordExpirationWarning ?? IBMi.DEFAULT_PASSWORD_EXPIRATION_WARNING;
 
-      if (daysLeft <= 14) { //Warn at least two weeks before expiration
-        window.showInformationMessage(l10n.t("Your IBM i password will expire in {0} day(s); do you want to change it now?", daysLeft), { modal: true }, l10n.t("Change password"))
+      if (daysLeft <= warningDays) {
+        window.showInformationMessage(l10n.t("Your IBM i password will expire in {0} day(s). Do you want to change it now?", daysLeft), { modal: true }, l10n.t("Change password"))
           .then(change => {
             if (change) {
               commands.executeCommand("code-for-ibmi.changePassword");
@@ -176,19 +178,10 @@ async function updateNextPasswordCheck(instance: Instance) {
   if (connection) {
     const today = new Date();
     const daysLeft = (await Password.getPasswordExpiration(connection))?.daysLeft || 24;
-    let whenNextDay = 14; //Next check in two weeks by default
-    if (daysLeft <= 7) {
-      //Less than a week left: check every day
-      whenNextDay = 1;
-    }
-    else if (daysLeft <= 14) {
-      //Less than two weeks left: check again when there will be one week left
-      whenNextDay = daysLeft - 7;
-    }
-    else {
-      //Else two weeks before expiration
-      whenNextDay = daysLeft - 14;
-    }
+    const warningDays = connection.passwordExpirationWarning ?? IBMi.DEFAULT_PASSWORD_EXPIRATION_WARNING;
+    const whenNextDay = daysLeft <= warningDays
+      ? 1 // Within warning period: check every day
+      : daysLeft - warningDays; // Check again when we reach the warning period
     await instance.getStorage()?.setNextPasswordCheck(today.setDate(today.getDate() + whenNextDay));
     return daysLeft;
   }

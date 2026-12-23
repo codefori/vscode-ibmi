@@ -32,6 +32,7 @@ export type CachedServerSettings = {
   pathChecked?: boolean
   debugConfigLoaded: boolean
   maximumArgsLength: number
+  passwordExpirationWarning: number
 } | undefined;
 
 export class CodeForIStorage {
