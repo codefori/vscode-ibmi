@@ -1,9 +1,13 @@
 import { commands, Disposable, ExtensionContext, extensions, l10n, ProgressLocation, window } from "vscode";
 import Instance from "../Instance";
+import IBMi from "../api/IBMi";
 import { Password } from "../api/password";
 import { getStoredPassword, setStoredPassword } from "../config/passwords";
 import { getPassword } from "../extension";
 import { CustomUI } from "../webviews/CustomUI";
+
+//Days to wait before checking again a password that never expires, in case the profile gets changed
+const NO_EXPIRATION_CHECK_INTERVAL = 24;
 
 const access: {
   attemps: { [extensionId: string]: number },
@@ -20,9 +24,11 @@ export function registerPasswordCommands(context: ExtensionContext, instance: In
     const today = new Date();
     if (!nextCheck || today > nextCheck) {
       const daysLeft = await updateNextPasswordCheck(instance);
+      const warningDays = instance.getConnection()?.passwordExpirationWarning ?? IBMi.DEFAULT_PASSWORD_EXPIRATION_WARNING;
 
-      if (daysLeft <= 14) { //Warn at least two weeks before expiration
-        window.showInformationMessage(l10n.t("Your IBM i password will expire in {0} day(s); do you want to change it now?", daysLeft), { modal: true }, l10n.t("Change password"))
+      //daysLeft is undefined when the password never expires
+      if (daysLeft !== undefined && daysLeft <= warningDays) {
+        window.showInformationMessage(l10n.t("Your IBM i password will expire in {0} day(s). Do you want to change it now?", daysLeft), { modal: true }, l10n.t("Change password"))
           .then(change => {
             if (change) {
               commands.executeCommand("code-for-ibmi.changePassword");
@@ -171,26 +177,32 @@ export function registerPasswordCommands(context: ExtensionContext, instance: In
   ]
 }
 
-async function updateNextPasswordCheck(instance: Instance) {
+/**
+ * Computes and stores the date of the next password expiration check.
+ * @returns the number of days left before the password expires (0 if it expires today) or `undefined` if it never expires.
+ */
+async function updateNextPasswordCheck(instance: Instance): Promise<number | undefined> {
   const connection = instance.getConnection();
   if (connection) {
-    const today = new Date();
-    const daysLeft = (await Password.getPasswordExpiration(connection))?.daysLeft || 24;
-    let whenNextDay = 14; //Next check in two weeks by default
-    if (daysLeft <= 7) {
-      //Less than a week left: check every day
-      whenNextDay = 1;
+    const daysLeft = (await Password.getPasswordExpiration(connection))?.daysLeft;
+    const warningDays = connection.passwordExpirationWarning ?? IBMi.DEFAULT_PASSWORD_EXPIRATION_WARNING;
+
+    let whenNextDay;
+    if (daysLeft === undefined) {
+      whenNextDay = NO_EXPIRATION_CHECK_INTERVAL;
     }
-    else if (daysLeft <= 14) {
-      //Less than two weeks left: check again when there will be one week left
-      whenNextDay = daysLeft - 7;
+    else if (daysLeft <= warningDays) {
+      whenNextDay = 1; // Within warning period: check every day
     }
     else {
-      //Else two weeks before expiration
-      whenNextDay = daysLeft - 14;
+      whenNextDay = daysLeft - warningDays; // Check again when we reach the warning period
     }
-    await instance.getStorage()?.setNextPasswordCheck(today.setDate(today.getDate() + whenNextDay));
+
+    //Check from midnight, so the time of the current connection doesn't delay the next check
+    const nextCheck = new Date();
+    nextCheck.setHours(0, 0, 0, 0);
+    nextCheck.setDate(nextCheck.getDate() + whenNextDay);
+    await instance.getStorage()?.setNextPasswordCheck(nextCheck.getTime());
     return daysLeft;
   }
-  return 0;
 }

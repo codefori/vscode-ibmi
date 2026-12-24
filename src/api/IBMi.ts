@@ -96,6 +96,7 @@ export default class IBMi {
   public static connectionManager: ConnectionManager = new ConnectionManager();
   static readonly CCSID_NOCONVERSION = 65535;
   static readonly CCSID_SYSVAL = -2;
+  static readonly DEFAULT_PASSWORD_EXPIRATION_WARNING = 7;
   static readonly bashShellPath = '/QOpenSys/pkgs/bin/bash';
   static readonly locale = 'LC_ALL=EN_US.UTF-8';
   private static readonly CONNECT_PROGRESS_STEPS = 26;
@@ -152,6 +153,7 @@ export default class IBMi {
 
   //Maximum admited length for command's argument - any command whose arguments are longer than this won't be executed by the shell
   maximumArgsLength = 0;
+  passwordExpirationWarning: number = IBMi.DEFAULT_PASSWORD_EXPIRATION_WARNING;
 
   ccsidCache: Map<string, CacheItem<number>> = new Map();
 
@@ -777,6 +779,23 @@ export default class IBMi {
           }
         }
 
+        if (!quickConnect() || cachedServerSettings?.passwordExpirationWarning === undefined) {
+          try {
+            const [row] = await this.runSQL(/* sql */`
+              select CURRENT_NUMERIC_VALUE
+              from QSYS2.SYSTEM_VALUE_INFO
+              where SYSTEM_VALUE_NAME = 'QPWDEXPWRN'
+            `);
+            if (typeof row?.CURRENT_NUMERIC_VALUE === 'number') {
+              this.passwordExpirationWarning = row.CURRENT_NUMERIC_VALUE;
+            }
+          } catch (e) {
+            console.log(e);
+           }
+        } else {
+          this.passwordExpirationWarning = cachedServerSettings.passwordExpirationWarning;
+        }
+
         const showCcsidWarning = (message: string) => {
           callbacks.uiErrorHandler(this, `ccsid_warning`, message);
         }
@@ -1086,7 +1105,8 @@ export default class IBMi {
         libraryListValidated: true,
         pathChecked: true,
         debugConfigLoaded,
-        maximumArgsLength: this.maximumArgsLength
+        maximumArgsLength: this.maximumArgsLength,
+        passwordExpirationWarning: this.passwordExpirationWarning
       });
 
       return {
