@@ -28,16 +28,21 @@ export namespace SearchTools {
       const pfgrep = connection.remoteFeatures.pfgrep;
 
       if (typeof members === `string`) {
+        // Escape shell special characters, but not wildcards
         memberFilter = connection.upperCaseName(
           connection.sysNameInAmerican(`${members}.MBR`)
-        );
+        ).replace(/[$#]/g, c => `\\${c}`);
       } else
         if (Array.isArray(members)) {
-          if (members.length > connection.maximumArgsLength) {
-            detailedMembers = members;
+          if (!members.length) {
+            // Without files, grep would read stdin
+            return { term: searchTerm, hits: [] };
+          }
+
+          detailedMembers = members;
+          memberFilter = members.map(member => `'${connection.sysNameInAmerican(member.name).replaceAll("'", "'\\''")}.MBR'`).join(` `);
+          if (Buffer.byteLength(memberFilter) > connection.maximumArgsLength) {
             memberFilter = "*.MBR";
-          } else {
-            memberFilter = members.map(member => `${member.name}.MBR`).join(` `);
           }
         }
 
@@ -79,7 +84,7 @@ export namespace SearchTools {
             return detailedMembers!.some(member => member.name === hitMember.name && member.library === hitMember.library && member.file === hitMember.file);
           });
 
-        } else {
+        } else if (hits.length) {
           // Else, we need to fetch the member info for each hit so we can display the correct extension
           detailedMembers = await connection.getContent().getMemberList({ library, sourceFile, members: hits.map(parseHitPath).map(m => m.name) });
         }

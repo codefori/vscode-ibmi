@@ -98,6 +98,42 @@ describe('Search Tests', { concurrent: true }, () => {
       }
     });
 
+  it('Empty members list search', async () => {
+    const result = await SearchTools.searchMembers(connection, "QSYSINC", "QRPGLESRC", "IBM", []);
+    expect(result.hits.length).toBe(0);
+  });
+
+  it('Members list with special names search', async () => {
+    const library = connection.getConfig().tempLibrary;
+    const file = connection.upperCaseName(`ZZ${Tools.makeid(6)}`);
+    const crtsrcpf = await connection.runCommand({ command: `QSYS/CRTSRCPF FILE(${library}/${file}) RCDLEN(112)`, noLibList: true });
+    if (crtsrcpf.code !== 0) {
+      throw new Error(`Failed to create test source file: ${crtsrcpf.stderr}`);
+    }
+    try {
+      const names = ["A$B", "#HASH", "PLAIN"].map(name => connection.sysNameInLocal(name));
+      for (const [index, name] of names.entries()) {
+        const addpfm = await connection.runCommand({ command: `QSYS/ADDPFM FILE(${library}/${file}) MBR(${name}) SRCTYPE(${index === 2 ? "CLLE" : "RPGLE"})`, noLibList: true });
+        if (addpfm.code !== 0) {
+          throw new Error(`Failed to add test member: ${addpfm.stderr}`);
+        }
+        await connection.getContent().uploadMemberContent(library, file, name, "some test content");
+      }
+
+      const members = await connection.getContent().getMemberList({ library, sourceFile: file, extensions: "RPGLE" });
+      expect(members.length).toBe(2);
+
+      const result = await SearchTools.searchMembers(connection, library, file, "test", members);
+      expect(result.hits.map(hit => hit.path.split("/").at(-1)).sort()).toEqual([`${names[0]}.RPGLE`, `${names[1]}.RPGLE`].sort());
+
+      const generic = await SearchTools.searchMembers(connection, library, file, "test", connection.sysNameInLocal("A$*"));
+      expect(generic.hits.map(hit => hit.path.split("/").at(-1))).toEqual([`${names[0]}.RPGLE`]);
+    }
+    finally {
+      await connection.runCommand({ command: `QSYS/DLTF FILE(${library}/${file})`, noLibList: true });
+    }
+  });
+
   it('Search special characters', async () => {
     const library = connection.getConfig().tempLibrary;
     const file = connection.upperCaseName(`ZZ${Tools.makeid(6)}`);

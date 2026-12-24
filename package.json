@@ -3370,7 +3370,7 @@
 				},
 				{
 					"command": "code-for-ibmi.searchSourceFile",
-					"when": "view == objectBrowser && viewItem =~ /^SPF.*$/",
+					"when": "view == objectBrowser && viewItem =~ /^(SPF|filter).*$/",
 					"group": "4_sourceFileStuff@1"
 				},
 				{
