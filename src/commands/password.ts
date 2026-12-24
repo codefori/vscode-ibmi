@@ -6,6 +6,9 @@ import { getStoredPassword, setStoredPassword } from "../config/passwords";
 import { getPassword } from "../extension";
 import { CustomUI } from "../webviews/CustomUI";
 
+//Days to wait before checking again a password that never expires, in case the profile gets changed
+const NO_EXPIRATION_CHECK_INTERVAL = 24;
+
 const access: {
   attemps: { [extensionId: string]: number },
   enabled: boolean
@@ -23,7 +26,8 @@ export function registerPasswordCommands(context: ExtensionContext, instance: In
       const daysLeft = await updateNextPasswordCheck(instance);
       const warningDays = instance.getConnection()?.passwordExpirationWarning ?? IBMi.DEFAULT_PASSWORD_EXPIRATION_WARNING;
 
-      if (daysLeft <= warningDays) {
+      //daysLeft is undefined when the password never expires
+      if (daysLeft !== undefined && daysLeft <= warningDays) {
         window.showInformationMessage(l10n.t("Your IBM i password will expire in {0} day(s). Do you want to change it now?", daysLeft), { modal: true }, l10n.t("Change password"))
           .then(change => {
             if (change) {
@@ -173,17 +177,32 @@ export function registerPasswordCommands(context: ExtensionContext, instance: In
   ]
 }
 
-async function updateNextPasswordCheck(instance: Instance) {
+/**
+ * Computes and stores the date of the next password expiration check.
+ * @returns the number of days left before the password expires (0 if it expires today) or `undefined` if it never expires.
+ */
+async function updateNextPasswordCheck(instance: Instance): Promise<number | undefined> {
   const connection = instance.getConnection();
   if (connection) {
-    const today = new Date();
-    const daysLeft = (await Password.getPasswordExpiration(connection))?.daysLeft || 24;
+    const daysLeft = (await Password.getPasswordExpiration(connection))?.daysLeft;
     const warningDays = connection.passwordExpirationWarning ?? IBMi.DEFAULT_PASSWORD_EXPIRATION_WARNING;
-    const whenNextDay = daysLeft <= warningDays
-      ? 1 // Within warning period: check every day
-      : daysLeft - warningDays; // Check again when we reach the warning period
-    await instance.getStorage()?.setNextPasswordCheck(today.setDate(today.getDate() + whenNextDay));
+
+    let whenNextDay;
+    if (daysLeft === undefined) {
+      whenNextDay = NO_EXPIRATION_CHECK_INTERVAL;
+    }
+    else if (daysLeft <= warningDays) {
+      whenNextDay = 1; // Within warning period: check every day
+    }
+    else {
+      whenNextDay = daysLeft - warningDays; // Check again when we reach the warning period
+    }
+
+    //Check from midnight, so the time of the current connection doesn't delay the next check
+    const nextCheck = new Date();
+    nextCheck.setHours(0, 0, 0, 0);
+    nextCheck.setDate(nextCheck.getDate() + whenNextDay);
+    await instance.getStorage()?.setNextPasswordCheck(nextCheck.getTime());
     return daysLeft;
   }
-  return 0;
 }
