@@ -98,6 +98,11 @@ describe('Search Tests', { concurrent: true }, () => {
       }
     });
 
+  it('Empty members list search', async () => {
+    const result = await SearchTools.searchMembers(connection, "QSYSINC", "QRPGLESRC", "IBM", []);
+    expect(result.hits.length).toBe(0);
+  });
+
   it('Search special characters', async () => {
     const library = connection.getConfig().tempLibrary;
     const file = connection.upperCaseName(`ZZ${Tools.makeid(6)}`);

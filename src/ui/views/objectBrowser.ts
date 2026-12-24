@@ -13,7 +13,7 @@ import { onCodeForIBMiConfigurationChange } from "../../config/Configuration";
 import { checkObjectFilter, editObjectFilter, isFilterEdited } from "../../editors/filterEditor";
 import { getMemberUri } from "../../filesystems/qsys/QSysFs";
 import { instance } from "../../instantiate";
-import { DefaultOpenMode, FilteredItem, FocusOptions, IBMiMember, IBMiObject, MemberItem, OBJECT_BROWSER_MIMETYPE, ObjectFilters, ObjectItem, WithLibrary } from "../../typings";
+import { DefaultOpenMode, FilteredItem, FocusOptions, IBMiMember, IBMiObject, MemberItem, OBJECT_BROWSER_MIMETYPE, ObjectFilters, ObjectItem, SearchResults, WithLibrary } from "../../typings";
 import { VscodeTools } from "../Tools";
 import { BrowserItem, BrowserItemParameters } from "../types";
 
@@ -50,9 +50,11 @@ const objectIcons = {
 }
 
 type SearchParameters = {
-  path: string
+  path?: string
   filter?: ObjectFilters
 }
+
+const SEARCH_CONFIRMATION_THRESHOLD = 50;
 
 abstract class ObjectBrowserItem extends BrowserItem {
   constructor(readonly filter: ObjectFilters, label: string, params?: BrowserItemParameters) {
@@ -1156,11 +1158,11 @@ Do you want to replace it?`, item.name), { modal: true }, skipAllLabel, overwrit
       downloadMembersStructuredImpl(`FILE`, node, nodes)
     ),
 
-    vscode.commands.registerCommand(`code-for-ibmi.searchSourceFile`, async (node?: ObjectItem, nodes?: ObjectItem[]) => {
+    vscode.commands.registerCommand(`code-for-ibmi.searchSourceFile`, async (node?: ObjectItem | ObjectBrowserFilterItem, nodes?: (ObjectItem | ObjectBrowserFilterItem)[]) => {
       const parameters: SearchParameters[] = [];
 
       if (node) {
-        (nodes || [node]).forEach(n => parameters.push({ path: n.path, filter: n.filter }));
+        (nodes || [node]).forEach(n => parameters.push(n instanceof ObjectBrowserFilterItem ? { filter: n.filter } : { path: n.path, filter: n.filter }));
       }
       else {
         const connection = getConnection();
@@ -1199,7 +1201,7 @@ Do you want to replace it?`, item.name), { modal: true }, skipAllLabel, overwrit
       }
 
       if (parameters.length) {
-        if (!parameters.some(p => p.path.split('/')[1] === '*ALL')) {
+        if (!parameters.some(p => p.path?.split('/')[1] === '*ALL')) {
           const list = IBMi.GlobalStorage.getPreviousSearchTerms();
           const listHeader: vscode.QuickPickItem[] = [
             { label: vscode.l10n.t(`Previous search terms`), kind: vscode.QuickPickItemKind.Separator }
@@ -1210,7 +1212,7 @@ Do you want to replace it?`, item.name), { modal: true }, skipAllLabel, overwrit
           const quickPick = vscode.window.createQuickPick();
           quickPick.items = list.length > 0 ? listHeader.concat(list.map(term => ({ label: term }))).concat(clearListArray) : [];
           quickPick.placeholder = list.length > 0 ? vscode.l10n.t(`Enter search term or select one of the previous search terms.`) : vscode.l10n.t(`Enter search term.`);
-          quickPick.title = vscode.l10n.t(`Search {0}`, parameters.map(p => p.path).join(", "));
+          quickPick.title = vscode.l10n.t(`Search {0}`, parameters.map(p => p.path || p.filter?.name).join(", "));
 
           quickPick.onDidChangeValue(() => {
             if (quickPick.value === ``) {
@@ -1632,23 +1634,98 @@ function storeMemberList(path: string, list: string[]) {
   }
 }
 
+async function getFilterSourceFiles(filter: ObjectFilters, isCancelled: () => boolean, onError: (error: string) => void) {
+  if (filter.types?.length && !filter.types.some(type => ['*ALL', '*FILE', '*SRCPF'].includes(type))) {
+    return [];
+  }
+
+  const content = getContent();
+  const libraries = parseFilter(filter.library).noFilter ? [filter.library] : (await content.getLibraries(filter)).map(library => library.name);
+  const paths: string[] = [];
+  for (const library of libraries) {
+    if (isCancelled()) {
+      break;
+    }
+    try {
+      const files = await content.getObjectList({ ...filter, library, types: ['*SRCPF'] }, `name`);
+      paths.push(...files.map(file => `${file.library}/${file.name}`));
+    } catch (e: any) {
+      onError(`${library}: ${e?.message || e}`);
+    }
+  }
+  return paths;
+}
+
+// Members are only listed when the filter can't be expressed as a single generic name
+async function getMembersToSearch(library: string, sourceFile: string, filter?: ObjectFilters): Promise<string | IBMiMember[]> {
+  const isSet = (value?: string) => Boolean(value && value !== '*');
+  if (!filter || ![filter.member, filter.memberType, filter.memberText, filter.memberCreated, filter.memberChanged].some(isSet)) {
+    return '*';
+  }
+
+  const onlyName = ![filter.memberType, filter.memberText, filter.memberCreated, filter.memberChanged].some(isSet);
+  if (onlyName && filter.filterType !== "regex" && singleGenericName(filter.member)) {
+    return filter.member;
+  }
+
+  return getContent().getMemberList({
+    library,
+    sourceFile,
+    members: filter.member,
+    extensions: filter.memberType,
+    memberText: filter.memberText,
+    memberCreated: filter.memberCreated,
+    memberChanged: filter.memberChanged,
+    filterType: filter.filterType
+  });
+}
+
 async function doSearch(searchTerm: string, parameters: SearchParameters[]) {
   try {
+    const errors: string[] = [];
     const total = await vscode.window.withProgress({
       location: vscode.ProgressLocation.Notification,
       title: vscode.l10n.t(`Searching`),
       cancellable: true
     }, async (progress, cancel) => {
-      let total = 0;
-      const increment = 100 / parameters.length;
-      let appendResults = false;
-      for (const parameter of parameters) {
+      const targets: { path: string, filter?: ObjectFilters }[] = [];
+      for (const { path, filter } of parameters) {
+        if (path) {
+          targets.push({ path, filter });
+        }
+        else if (filter) {
+          progress.report({ message: vscode.l10n.t(`listing source files of filter {0}`, filter.name) });
+          const paths = await getFilterSourceFiles(filter, () => cancel.isCancellationRequested, error => errors.push(error));
+          targets.push(...paths.map(path => ({ path, filter })));
+        }
         if (cancel.isCancellationRequested) {
-          return total;
+          return;
+        }
+      }
+
+      if (!targets.length) {
+        if (!errors.length) {
+          vscode.window.showInformationMessage(vscode.l10n.t(`No source files to search in the selected filters.`));
+        }
+        return;
+      }
+
+      if (targets.length > SEARCH_CONFIRMATION_THRESHOLD && parameters.some(parameter => !parameter.path)) {
+        const search = vscode.l10n.t(`Search`);
+        if (await vscode.window.showWarningMessage(vscode.l10n.t(`{0} source files are about to be searched. This may take a while; do you want to continue?`, targets.length), { modal: true }, search) !== search) {
+          return;
+        }
+      }
+
+      let total = 0;
+      const increment = 100 / targets.length;
+      let appendResults = false;
+      const foundPaths = new Set<string>();
+      for (const { path, filter } of targets) {
+        if (cancel.isCancellationRequested) {
+          return;
         }
 
-        const path = parameter.path;
-        const filter = parameter.filter;
         progress.report({ message: vscode.l10n.t(`"{0}" in {1}.`, searchTerm, path), increment });
 
         // NOTE: if more messages are added, lower the timeout interval
@@ -1676,17 +1753,27 @@ async function doSearch(searchTerm: string, parameters: SearchParameters[]) {
           }
         }, timeoutInternal);
 
-        let memberFilter: string = '*';
-        if (filter?.member && filter?.filterType !== "regex" && singleGenericName(filter.member)) {
-          memberFilter = filter?.member;
+        let results: SearchResults;
+        try {
+          const [library, sourceFile] = path.split(`/`);
+          const members = await getMembersToSearch(library, sourceFile, filter);
+          if (cancel.isCancellationRequested) {
+            return;
+          }
+          results = await SearchTools.searchMembers(getConnection(), library, sourceFile, searchTerm, members, filter?.protected);
+        } catch (e: any) {
+          errors.push(`${path}: ${e?.message || e}`);
+          continue;
+        } finally {
+          clearInterval(messageTimeout);
         }
 
-        const [library, sourceFile] = path.split(`/`);
-        const results = await SearchTools.searchMembers(instance.getConnection()!, library, sourceFile, searchTerm, memberFilter, filter?.protected);
-        clearInterval(messageTimeout);
         if (cancel.isCancellationRequested) {
           return;
         }
+
+        results.hits = results.hits.filter(hit => !foundPaths.has(hit.path));
+        results.hits.forEach(hit => foundPaths.add(hit.path));
         if (results.hits.length) {
           const objectNamesLower = IBMi.connectionManager.get(`ObjectBrowser.showNamesInLowercase`);
 
@@ -1710,7 +1797,11 @@ async function doSearch(searchTerm: string, parameters: SearchParameters[]) {
       return total;
     });
 
-    if (!total) {
+    if (errors.length) {
+      const shownErrors = errors.slice(0, 5).concat(errors.length > 5 ? [`...`] : []).join(`; `);
+      vscode.window.showErrorMessage(vscode.l10n.t(`Error searching source members: {0}`, shownErrors));
+    }
+    else if (total === 0) {
       vscode.window.showInformationMessage(vscode.l10n.t(`No results found searching for "{0}".`, searchTerm));
     }
 
