@@ -783,6 +783,25 @@ describe('Content Tests', { concurrent: true }, () => {
     }
   });
 
+  it('isDirectory', async () => {
+    const content = connection.getContent();
+    await connection.withTempDirectory(async tempDir => {
+      const subDir = `${tempDir}/sub dir`;
+      const file = `${tempDir}/file`;
+      const missing = `${tempDir}/${Tools.makeid(20)}`;
+      expect((await connection.sendCommand({ command: `mkdir "${subDir}" && touch "${file}"` })).code).toBe(0);
+
+      expect(await content.isDirectory(tempDir)).toBe(true);
+      expect(await content.isDirectory(subDir)).toBe(true);
+      expect(await content.isDirectory(file)).toBe(false);
+      expect(await content.isDirectory(missing)).toBe(false);
+
+      // Several paths at once, in the same order
+      expect(await content.isDirectory([tempDir, missing, subDir, file])).toEqual([true, false, true, false]);
+      expect(await content.isDirectory([])).toEqual([]);
+    });
+  });
+
   it('should create streamfile', async () => {
     const content = connection.getContent()
     await connection.withTempDirectory(async dir => {

@@ -45,7 +45,7 @@ const remoteApps = [ // All names MUST also be defined as key in 'remoteFeatures
   },
   {
     path: `/QOpenSys/pkgs/bin/`,
-    names: [`git`, `grep`, `tn5250`, `pfgrep`, `md5sum`, 'sha256sum', `bash`, `chsh`, `stat`, `sort`, `tar`, `ls`, `find`]
+    names: [`git`, `grep`, `tn5250`, `pfgrep`, `bash`, `chsh`, `stat`, `sort`, `tar`, `ls`, `find`]
   },
   {
     path: `/QIBM/ProdData/IBMiDebugService/bin/`,
@@ -249,8 +249,6 @@ export default class IBMi {
       pfgrep: undefined,
       tn5250: undefined,
       setccsid: undefined,
-      md5sum: undefined,
-      sha256sum: undefined,
       openssl: undefined,
       bash: undefined,
       chsh: undefined,
@@ -683,9 +681,21 @@ export default class IBMi {
             }
 
             if (!this.noRCCLsupport) {
-              //run a simple
               await this.sqlJob.rcclcommand("QSYS/CHKOBJ QSYS *LIB");
-              this.clJob = (await this.sqlJob.getrcclJob()).job;
+              try {
+                //Mapepire needs to be >= 2.6.0 to retrieve the CL job id with a request
+                this.clJob = (await this.sqlJob.getrcclJob()).job;
+              }
+              catch (error) {
+                //Fallback to using plain CL to get the job ID
+                const result = await this.sqlJob.rcclcommand("RUNSQL SQL('call SYSTOOLS.LPRINTF(JOB_NAME)')");
+                if (result.success && result.data.length) {
+                  this.clJob = result.data[0].text;
+                }
+                else {
+                  this.appendOutput(`\nFailed to retrieve remote CL job id: ${result.error}\n`)
+                }
+              }
             }
           }
         }
@@ -1304,7 +1314,7 @@ export default class IBMi {
     return this.sqlJob?.id;
   }
 
-  public getCLJobId(){
+  public getCLJobId() {
     return this.clJob;
   }
 

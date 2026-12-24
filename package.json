@@ -3,7 +3,7 @@
 	"icon": "icon.png",
 	"displayName": "Code for IBM i",
 	"description": "Maintain your RPGLE, CL, COBOL, C/CPP on IBM i right from Visual Studio Code.",
-	"version": "3.0.17-dev.0",
+	"version": "3.0.19-dev.0",
 	"keywords": [
 		"ibmi",
 		"rpgle",
@@ -22,7 +22,7 @@
 	},
 	"license": "MIT",
 	"engines": {
-		"vscode": "^1.90.0"
+		"vscode": "^1.101.0"
 	},
 	"categories": [
 		"Other"
@@ -403,6 +403,11 @@
 								],
 								"description": "The Java version used to run Mapepire."
 							},
+							"mapepireTimeout": {
+								"type": "integer",
+								"default": 10000,
+								"description": "Startup Timeout (in milliseconds)."
+							},
 							"mapepireUseServer": {
 								"type": "boolean",
 								"default": false,
@@ -614,6 +619,11 @@
 					"type": "boolean",
 					"default": false,
 					"description": "If enabled, PASE terminals will open in the editor area as tabs instead of panels."
+				},
+				"code-for-ibmi.checkTerminalScrollback": {
+					"type": "boolean",
+					"default": true,
+					"description": "On connect, suggest increasing terminal.integrated.scrollback when it is below 10000 lines, to prevent spooled files from being truncated."
 				},
 				"code-for-ibmi.autoReconnect": {
 					"type": "string",
@@ -1275,6 +1285,11 @@
 				"title": "Go to File (Read Only)...",
 				"category": "IBM i",
 				"icon": "$(go-to-file)"
+			},
+			{
+				"command": "code-for-ibmi.goToFile.editActivePath",
+				"title": "Edit Path of Active Go to File Entry",
+				"category": "IBM i"
 			},
 			{
 				"command": "code-for-ibmi.toggleSourceDateGutter",
@@ -2198,6 +2213,11 @@
 				"mac": "cmd+alt+o"
 			},
 			{
+				"command": "code-for-ibmi.goToFile.editActivePath",
+				"key": "tab",
+				"when": "inQuickOpen && code-for-ibmi:goToFileActive"
+			},
+			{
 				"command": "code-for-ibmi.showAdditionalSettings",
 				"key": "ctrl+alt+,",
 				"mac": "cmd+alt+,"
@@ -2606,6 +2626,10 @@
 				},
 				{
 					"command": "code-for-ibmi.compareWithEachOther",
+					"when": "never"
+				},
+				{
+					"command": "code-for-ibmi.goToFile.editActivePath",
 					"when": "never"
 				},
 				{
@@ -3813,7 +3837,6 @@
 		"@types/async-lock": "^1.4.2",
 		"@types/node": "22.19.7",
 		"@types/ssh2": "^1.15.5",
-		"@types/tar": "6.1.13",
 		"@types/tmp": "0.2.5",
 		"@types/vscode": "^1.90.0",
 		"@types/ws": "^8.18.2",
@@ -3839,7 +3862,7 @@
 		"escape-string-regexp": "5.0.0",
 		"ignore": "7.0.5",
 		"node-ssh": "13.2.1",
-		"tar": "7.5.22",
+		"tar": "8.1.7",
 		"tmp": "0.2.7",
 		"vscode-diff": "3.0.1"
 	},
