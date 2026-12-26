@@ -209,7 +209,7 @@ export function initializeConnectionBrowser(context: vscode.ExtensionContext) {
               { label: vscode.l10n.t(`Home directory`), picked: true, copy: (from, to) => to.homeDirectory = from.homeDirectory },
               { label: vscode.l10n.t(`Library list`), picked: true, copy: (from, to) => { to.libraryList = from.libraryList; to.currentLibrary = from.currentLibrary; } },
               { label: vscode.l10n.t(`Object filters`), picked: true, copy: (from, to) => to.objectFilters = from.objectFilters },
-              { label: vscode.l10n.t(`IFS shortcuts`), picked: true, copy: (from, to) => to.ifsShortcuts = from.ifsShortcuts },
+              { label: vscode.l10n.t(`IFS shortcuts`), picked: true, copy: (from, to) => { to.ifsShortcuts = from.ifsShortcuts; to.ifsShortcutPatterns = from.ifsShortcutPatterns; } },
               { label: vscode.l10n.t(`Custom variables`), picked: true, copy: (from, to) => to.customVariables = from.customVariables },
               { label: vscode.l10n.t(`Connection profiles`), picked: true, copy: (from, to) => to.connectionProfiles = from.connectionProfiles }
             ],
@@ -231,6 +231,7 @@ export function initializeConnectionBrowser(context: vscode.ExtensionContext) {
           newConnectionSetting.libraryList = [];
           newConnectionSetting.objectFilters = [];
           newConnectionSetting.ifsShortcuts = [];
+          newConnectionSetting.ifsShortcutPatterns = {};
           newConnectionSetting.customVariables = [];
           newConnectionSetting.connectionProfiles = [];
           copyOperations.forEach(operation => operation(connectionSetting, newConnectionSetting));
