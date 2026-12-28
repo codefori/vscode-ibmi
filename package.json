@@ -3202,7 +3202,7 @@
 				},
 				{
 					"submenu": "code-for-ibmi.debug.group",
-					"when": "code-for-ibmi:connected && editorLangId =~ /^rpg(le)?|cl(le)?|(ile)?cobol|c?$/i",
+					"when": "code-for-ibmi:connected && editorLangId =~ /^(rpg(le)?|cl(le)?|(ile)?cobol|c)$/i",
 					"group": "navigation@1"
 				},
 				{
