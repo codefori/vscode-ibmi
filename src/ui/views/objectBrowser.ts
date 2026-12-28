@@ -503,33 +503,36 @@ async function downloadMembersStructuredImpl(mode: `LIB` | `FILE`, node: ObjectI
     async (progress, token) => {
       let done = 0;
       const errors: string[] = [];
-      for (const member of toDownload) {
-        if (token.isCancellationRequested) {
-          break;
-        }
-        const useLibrary = mode === `LIB` || collidingKeys.has(fileKey(member));
-        const localDir = useLibrary
-          ? path.join(rootPath, member.library.toUpperCase(), member.file.toUpperCase())
-          : path.join(rootPath, member.file.toUpperCase());
-        const localFile = path.join(localDir, `${member.name.toUpperCase()}.${(member.extension || `MBR`).toUpperCase()}`);
-        const memberLabel = useLibrary
-          ? `${member.library}/${member.file}/${member.name}.${member.extension || `MBR`}`
-          : `${member.file}/${member.name}.${member.extension || `MBR`}`;
-        progress.report({
-          message: `${done + 1}/${toDownload.length} (${Math.round(((done + 1) / toDownload.length) * 100)}%) - ${memberLabel}`,
-          increment: (100 / toDownload.length)
-        });
-        try {
-          fs.mkdirSync(localDir, { recursive: true });
-          const content = await contentApi.downloadMemberContent(member.library, member.file, member.name);
-          if (content !== undefined) {
-            fs.writeFileSync(localFile, content, `utf8`);
+      await VscodeTools.downloadTo(rootUriArray[0], true, async localURI => {
+        const rootPath = localURI.fsPath;
+        for (const member of toDownload) {
+          if (token.isCancellationRequested) {
+            break;
           }
-        } catch (e: any) {
-          errors.push(`${member.library}/${member.file}/${member.name}: ${String(e)}`);
+          const useLibrary = mode === `LIB` || collidingKeys.has(fileKey(member));
+          const localDir = useLibrary
+            ? path.join(rootPath, member.library.toUpperCase(), member.file.toUpperCase())
+            : path.join(rootPath, member.file.toUpperCase());
+          const localFile = path.join(localDir, `${member.name.toUpperCase()}.${(member.extension || `MBR`).toUpperCase()}`);
+          const memberLabel = useLibrary
+            ? `${member.library}/${member.file}/${member.name}.${member.extension || `MBR`}`
+            : `${member.file}/${member.name}.${member.extension || `MBR`}`;
+          progress.report({
+            message: `${done + 1}/${toDownload.length} (${Math.round(((done + 1) / toDownload.length) * 100)}%) - ${memberLabel}`,
+            increment: (100 / toDownload.length)
+          });
+          try {
+            fs.mkdirSync(localDir, { recursive: true });
+            const content = await contentApi.downloadMemberContent(member.library, member.file, member.name);
+            if (content !== undefined) {
+              fs.writeFileSync(localFile, content, `utf8`);
+            }
+          } catch (e: any) {
+            errors.push(`${member.library}/${member.file}/${member.name}: ${String(e)}`);
+          }
+          done++;
         }
-        done++;
-      }
+      });
 
       if (token.isCancellationRequested) {
         vscode.window.showWarningMessage(
@@ -1063,8 +1066,8 @@ export function initializeObjectBrowser(context: vscode.ExtensionContext) {
         const downloadLocation = saveIntoDirectory ? downloadLocationURI.path : dirname(downloadLocationURI.path);
         await IBMi.GlobalStorage.setLastDownloadLocation(downloadLocation);
 
-        //Ask what do to with existing files in the target directory
-        if (saveIntoDirectory) {
+        //Ask what do to with existing files in the target directory (VscodeTools.downloadTo asks when it's not on this file system)
+        if (saveIntoDirectory && downloadLocationURI.scheme === `file`) {
           let overwriteAll = false;
           let skipAll = false;
           const overwriteLabel = vscode.l10n.t(`Overwrite`);
@@ -1127,7 +1130,8 @@ Do you want to replace it?`, item.name), { modal: true }, skipAllLabel, overwrit
                   return [
                     `QSYS/RUNSQL SQL('DROP TABLE IF EXISTS QTEMP.QTEMPSRC') COMMIT(*NONE) NAMING(*SYS)`,
                     `QSYS/CPYF FROMFILE(${item.member.library}/${item.member.file}) TOFILE(QTEMP/QTEMPSRC) FROMMBR(${item.member.name}) TOMBR(TEMPMBR) MBROPT(*REPLACE) CRTFILE(*YES)`,
-                    `QSYS/CPYTOSTMF FROMMBR('${Tools.qualifyPath("QTEMP", "QTEMPSRC", "TEMPMBR")}') TOSTMF('${directory}/${item.name.toLocaleLowerCase()}') STMFOPT(*REPLACE) STMFCCSID(1208) DBFCCSID(${dbfCcsid})`
+                    // A single member keeps the name typed in the save dialog
+                    `QSYS/CPYTOSTMF FROMMBR('${Tools.qualifyPath("QTEMP", "QTEMPSRC", "TEMPMBR")}') TOSTMF('${directory}/${saveIntoDirectory ? item.name.toLocaleLowerCase() : item.name}') STMFOPT(*REPLACE) STMFCCSID(1208) DBFCCSID(${dbfCcsid})`
                   ];
                 });
 
@@ -1137,7 +1141,8 @@ Do you want to replace it?`, item.name), { modal: true }, skipAllLabel, overwrit
               }
 
               task.report({ message: vscode.l10n.t(`getting streamfiles`), increment: -1 })
-              await connection.getContent().downloadDirectory(downloadLocation!, directory);
+              await VscodeTools.downloadTo(downloadLocationURI, saveIntoDirectory, localURI =>
+                connection.getContent().downloadDirectory(saveIntoDirectory ? localURI.path : dirname(localURI.path), directory));
               vscode.window.showInformationMessage(vscode.l10n.t(`Members download complete.`), vscode.l10n.t(`Open`))
                 .then(open => open ? vscode.commands.executeCommand('revealFileInOS', saveIntoDirectory ? vscode.Uri.joinPath(downloadLocationURI, toBeDownloaded[0].name.toLocaleLowerCase()) : downloadLocationURI) : undefined);
             });
