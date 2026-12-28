@@ -11,6 +11,7 @@ import { ConnectionConfig, ConnectionData, RemoteConfigFile, Server } from '../.
 import { VscodeTools } from "../../ui/Tools";
 import { ComplexTab, CustomUI, Section, SelectItem } from "../CustomUI";
 import { checkLoginForm } from "../login";
+import { LockState } from "../../filesystems/qsys/memberLocks";
 
 const EDITING_CONTEXT = `code-for-ibmi:editingConnection`;
 
@@ -226,6 +227,8 @@ export class SettingsUI {
               text: vscode.l10n.t(`Only the file(s) an Action is run on, even if unchanged. Other deployments will ask for a method.`),
             }
           ], `Set your Default Deployment Method. This is used when deploying from the local workspace to the server.`)
+          .addHorizontalRule()
+          .addCheckbox(`lockMembers`, `Lock Members`, vscode.l10n.t(`When enabled, a lock will be allocated on a source member when it is opened (<code>{0}</code> for editing and <code>{1}</code> for browsing) and deallocated when it is closed.`, LockState.EXCLUSIVE_ALLOW_READ, LockState.SHARED_READ), config.lockMembers)
           .addHorizontalRule()
           .addInput(`protectedPaths`, `Protected paths`, vscode.l10n.t(`A comma separated list of libraries and/or IFS directories whose members will always be opened in read-only mode. Wildcards (<code>*</code> for any characters, <code>?</code> for a single character) are only supported for IFS directories: libraries must be listed by their exact name. (Example: <code>QGPL, MYLIB, /home/QSECOFR, /home/app*, /QIBM</code>)`), { default: config.protectedPaths.join(`, `) });
 

@@ -3,9 +3,10 @@ import { commands, Disposable, l10n, QuickInputButton, QuickPickItem, QuickPickI
 import Instance from "../Instance";
 import IBMi from "../api/IBMi";
 import { Tools } from "../api/Tools";
-import { getUriFromPath } from "../filesystems/qsys/QSysFs";
+import { getUriFromPath, parseFSOptions } from "../filesystems/qsys/QSysFs";
 import { BrowserItem, DefaultOpenMode, MemberItem, QsysFsOptions, WithPath } from "../typings";
 import { VscodeTools } from "../ui/Tools";
+import { MemberLocks, MemberLocksByUser } from "../filesystems/qsys/memberLocks";
 
 const CLEAR_RECENT = `$(trash) ${l10n.t('Clear recently opened')}`;
 const CLEAR_CACHED = `$(trash) ${l10n.t('Clear cached')}`;
@@ -40,13 +41,36 @@ export function registerOpenCommands(instance: Instance): Disposable[] {
 
       const uri = getUriFromPath(path, options);
 
+      const existingUri = VscodeTools.findExistingDocumentUri(uri);
+
+      if (existingUri) {
+        const existingOptions = parseFSOptions(existingUri);
+        if (existingOptions.readonly !== options.readonly) {
+          window.showWarningMessage(l10n.t(`The file is already opened in another mode.`));
+          window.showTextDocument(existingUri);
+          return false;
+        }
+      }
+
+      let lockAcquired = false;
+      let documentOpened = false;
+      const config = connection.getConfig();
+      const shouldLockMembers = config.lockMembers
+        && uri.scheme === `member`;
+
+      const memberLocks = new MemberLocks();
       try {
+        if (shouldLockMembers) {
+          await memberLocks.allocate(connection, uri);
+          lockAcquired = true;
+        }
+
         if (options.position) {
           await commands.executeCommand(`vscode.openWith`, uri, 'default', { selection: options.position } as TextDocumentShowOptions);
-        }
-        else {
+        } else {
           await commands.executeCommand(`vscode.open`, uri);
         }
+        documentOpened = true;
 
         // Add file to front of recently opened files list.
         const recentLimit = IBMi.connectionManager.get<number>(`recentlyOpenedFilesLimit`);
@@ -59,9 +83,82 @@ export function registerOpenCommands(instance: Instance): Disposable[] {
         }
 
         return true;
-      } catch (e) {
-        console.log(e);
-        return false;
+      } catch (e: any) {
+        if (lockAcquired) {
+          await memberLocks.deallocate(connection, uri);
+        }
+
+        if (documentOpened) {
+          const tabs = VscodeTools.findUriTabs(uri);
+          for await (const tab of tabs) {
+            await window.tabGroups.close(tab);
+          }
+        }
+
+        if (shouldLockMembers && !documentOpened) {
+          if (e.message.includes(`CPF1002`)) {
+            const openReadOnly = l10n.t(`Open read only`);
+            const endJobs = l10n.t(`End job(s)`);
+            let locks: MemberLocksByUser = new Map();
+            let lockList = ``;
+            try {
+              locks = await memberLocks.getLocks(connection, uri);
+              lockList = [...locks].map(([user, locksByJob]) => [
+                user,
+                ...[...locksByJob].flatMap(([jobName, jobLocks]) => [
+                  `  • ${jobName}${jobLocks[0]?.applicationName ? ` (${l10n.t(`used in {0}`, jobLocks[0].applicationName)})` : ``}`,
+                  ...jobLocks.map(lock => `    • ${lock.lockType} - ${lock.lockState} - ${lock.lockStatus}`)
+                ])
+              ].join(`\n`)).join(`\n\n`);
+            } catch (e) { }
+
+            const detail = locks.size
+              ? `${l10n.t(`To browse the content of this member, you can open it in read only mode. To edit this member, remove all locks on the member or end the jobs(s) that hold these locks.`)}\n\n${lockList}`
+              : l10n.t(`To browse the content of this member, you can open it in read only mode.`);
+            const selection = await window.showWarningMessage(
+              l10n.t(`This member is currently locked by other job(s).`),
+              { modal: true, detail },
+              openReadOnly,
+              ...(locks.size ? [endJobs] : [])
+            );
+            if (selection === openReadOnly) {
+              return commands.executeCommand<boolean>(`code-for-ibmi.openEditable`, path, { ...options, readonly: true });
+            } else if (selection === endJobs) {
+              const yes = l10n.t(`Yes`);
+              const no = l10n.t(`No`);
+              const jobNames = [...new Set([...locks.values()].flatMap(locksByJob => [...locksByJob.keys()]))];
+              const confirmation = await window.showWarningMessage(
+                l10n.t(`Are you sure you want to end the following job(s)?`),
+                { modal: true, detail: jobNames.map(jobName => `• ${jobName}`).join(`\n`) },
+                yes,
+                no
+              );
+              if (confirmation !== yes) {
+                return false;
+              }
+
+              const errors = await memberLocks.endJobsWithLocks(connection, locks);
+              if (errors.length) {
+                window.showErrorMessage(
+                  l10n.t(`Failed to end all jobs locking this member.`),
+                  { modal: true, detail: errors.join(`\n`) }
+                );
+                return false;
+              }
+              return commands.executeCommand<boolean>(`code-for-ibmi.openEditable`, path, options);
+            }
+            return false;
+          } else {
+            window.showErrorMessage(
+              l10n.t(`Unable to open the member for editing.`),
+              { modal: true, detail: e.message }
+            );
+            return false;
+          }
+        } else {
+          console.log(e);
+          return false;
+        }
       }
     }),
 
