@@ -78,6 +78,7 @@ export function assignProfile(fromProfile: ConnectionProfile, toProfile: Connect
   toProfile.libraryList = fromProfile.libraryList;
   toProfile.objectFilters = fromProfile.objectFilters;
   toProfile.ifsShortcuts = fromProfile.ifsShortcuts;
+  toProfile.ifsShortcutPatterns = fromProfile.ifsShortcutPatterns;
   toProfile.customVariables = fromProfile.customVariables;
   toProfile.setLibraryListCommand = fromProfile.setLibraryListCommand;
   toProfile.statusBarColor = fromProfile.statusBarColor ?? toProfile.statusBarColor;
