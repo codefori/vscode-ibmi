@@ -1489,6 +1489,13 @@
 				"icon": "$(search)"
 			},
 			{
+				"command": "code-for-ibmi.searchSourceFiles",
+				"enablement": "code-for-ibmi:connected",
+				"title": "Search Source Files...",
+				"category": "IBM i",
+				"icon": "$(search)"
+			},
+			{
 				"command": "code-for-ibmi.createMember",
 				"enablement": "code-for-ibmi:connected && !code-for-ibmi:isReadonly",
 				"title": "New Member...",
@@ -3055,6 +3062,10 @@
 				{
 					"command": "code-for-ibmi.environment.connection.copy.jobid",
 					"when": "never"
+				},
+				{
+					"command": "code-for-ibmi.searchSourceFiles",
+					"when": "never"
 				}
 			],
 			"view/title": [
@@ -3348,6 +3359,11 @@
 					"group": "02libraryActions@01"
 				},
 				{
+					"command": "code-for-ibmi.searchSourceFiles",
+					"when": "view == objectBrowser && viewItem =~ /^filter.*$/",
+					"group": "3_filters@1"
+				},
+				{
 					"command": "code-for-ibmi.maintainFilter",
 					"when": "view == objectBrowser && viewItem =~ /^filter.*$/",
 					"group": "4_filters@1"
@@ -3394,7 +3410,7 @@
 				},
 				{
 					"command": "code-for-ibmi.searchSourceFile",
-					"when": "view == objectBrowser && viewItem =~ /^(SPF|filter).*$/",
+					"when": "view == objectBrowser && viewItem =~ /^SPF.*$/",
 					"group": "4_sourceFileStuff@1"
 				},
 				{

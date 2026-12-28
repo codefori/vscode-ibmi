@@ -1158,6 +1158,9 @@ Do you want to replace it?`, item.name), { modal: true }, skipAllLabel, overwrit
       downloadMembersStructuredImpl(`FILE`, node, nodes)
     ),
 
+    vscode.commands.registerCommand(`code-for-ibmi.searchSourceFiles`, async (node?: ObjectBrowserFilterItem, nodes?: ObjectBrowserFilterItem[]) => {
+      vscode.commands.executeCommand(`code-for-ibmi.searchSourceFile`, node, nodes);
+    }),
     vscode.commands.registerCommand(`code-for-ibmi.searchSourceFile`, async (node?: ObjectItem | ObjectBrowserFilterItem, nodes?: (ObjectItem | ObjectBrowserFilterItem)[]) => {
       const parameters: SearchParameters[] = [];
 
